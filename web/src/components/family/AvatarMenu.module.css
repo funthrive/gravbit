@@ -1,0 +1,276 @@
+/* Gravbit 侧栏底部用户区（family 构建独占，官方对齐） */
+/* 专项二·主表必修#1/#2/#3：菜单族 hover 统一官方蓝灰 rgba(38,49,72,.06)（暗色取同族提亮），时长归一 0.2s */
+
+.root {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 触发行：头像+用户名（官方形态） */
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* #3 头像行 radius 12；hover 引全站统一蓝灰 token（theme.css --dsw-alias-interactive-bg-hover=官方 rgba(38,49,72,.06)，禁半黑半蓝灰分裂） */
+.trigger:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.avatarWrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+}
+
+.avatarImg {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: contain;
+  user-select: none;
+}
+
+/* 红点：absolute 不参与布局（UPDATE-UX） */
+.avatarDot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e5484d;
+  border: 1.5px solid #fff;
+  pointer-events: none;
+}
+
+body[data-ds-dark-theme] .avatarDot {
+  border-color: #1b1b1f;
+}
+
+.username {
+  overflow: hidden;
+  min-width: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 弹层：双卡并排（菜单+二维码），常驻 DOM + class 过渡（进出场动画对齐官方，不硬切） */
+.popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  display: flex;
+  gap: 12px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px) scale(0.96);
+  transform-origin: bottom left;
+  /* 曲线对齐官方 fade 族（一致性核对表偏差#1 批准）：出=0,0,.2,1 */
+  transition:
+    opacity 0.2s cubic-bezier(0, 0, 0.2, 1),
+    transform 0.2s cubic-bezier(0, 0, 0.2, 1),
+    visibility 0s linear 0.2s;
+}
+
+.popoverOpen {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  /* 入=官方 fade-in-zoom 族 .4,0,1,1 */
+  transition:
+    opacity 0.2s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* #1 菜单卡：宽=官方实测 195、pad 4、三层轻扩散阴影（0 0 1px .2 + 0 0 4px .02 + 0 12px 32px .08） */
+.menuCard {
+  box-sizing: border-box;
+  width: 195px;
+  padding: 4px;
+  border: none;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow:
+    0 0 1px rgb(0 0 0 / 20%),
+    0 0 4px rgb(0 0 0 / 2%),
+    0 12px 32px rgb(0 0 0 / 8%);
+}
+
+/* #2 菜单项：h40（pad 8×10）、hover 0.2s 过渡、官方蓝灰 */
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.menuItem:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.menuItem:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.menuItemLast {
+  margin-bottom: 0;
+}
+
+.itemIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary, currentColor);
+}
+
+/* P0-2 二维码浮层（官方 tooltip 等效）：菜单卡右侧 gap4 顶对齐、卡 176×202 radius10 三层轻阴影、QR 图 160 radius8、无文字；
+   出现 0.2s bezier(.4,0,1,1) / 消隐 0.2s bezier(0,0,.2,1)（官方 100ms 实测并站内归一 0.2s） */
+.qrFloat {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 199px;
+  z-index: 61;
+  box-sizing: border-box;
+  width: 176px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow:
+    0 0 1px rgb(0 0 0 / 20%),
+    0 0 4px rgb(0 0 0 / 2%),
+    0 12px 32px rgb(0 0 0 / 8%);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  cursor: pointer;
+  transition:
+    opacity 0.2s cubic-bezier(0, 0, 0.2, 1),
+    transform 0.2s cubic-bezier(0, 0, 0.2, 1),
+    visibility 0s linear 0.2s;
+}
+
+.qrFloatOpen {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    opacity 0.2s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.2s cubic-bezier(0.4, 0, 1, 1);
+}
+
+.qrWrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.qrImg {
+  display: block;
+  width: 160px;
+  height: 160px;
+  border-radius: 8px;
+}
+
+/* QR 中心品牌 mark（自有风格：自家生成码中央品牌 logo） */
+.qrCenterMark {
+  position: absolute;
+  inset: 0;
+  width: 40px;
+  height: 40px;
+  margin: auto;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.qrBusy {
+  width: 160px;
+  height: 160px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-skeleton);
+}
+
+/* 自有风格说明文字（属主定案：券不像素复刻官方） */
+.qrCaption {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary, #777);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* 帮助与反馈小弹层 */
+.helpModal {
+  border-radius: 16px;
+}
+
+.helpBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.helpHint {
+  color: var(--dsw-alias-label-secondary, #777);
+}
+
+.helpLink {
+  color: var(--dsw-alias-brand-text);
+  text-decoration: none;
+}
+
+.helpLink:hover {
+  text-decoration: underline;
+}
+
+.helpReport {
+  margin: 2px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  color: var(--dsw-alias-label-secondary, #777);
+  line-height: 22px;
+}
+
+/* 移动端：二维码浮层藏（点击下载项直达 APK），弹层单卡宽度适配抽屉 */
+@media (max-width: 767px) {
+  .popover {
+    left: 4px;
+    right: 4px;
+  }
+
+  .qrFloat {
+    display: none;
+  }
+
+  .menuCard {
+    width: 100%;
+  }
+}

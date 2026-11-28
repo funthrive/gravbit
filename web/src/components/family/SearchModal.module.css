@@ -1,0 +1,144 @@
+/* Gravbit 搜索浮层（P0-1 官方对齐）：遮罩 .4/.3s、卡 660×60 radius20、入场 ~100ms 上移 9px、结果列表卡（形态近似官方，标注在差异表） */
+
+.launcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.launcher:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.4);
+  animation: gb-overlay-fade 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes gb-overlay-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modalBox {
+  box-sizing: border-box;
+  width: min(660px, calc(100vw - 48px));
+  margin: 14vh auto 0;
+  animation: gb-search-card-in 0.2s cubic-bezier(0.4, 0, 1, 1);
+}
+
+@keyframes gb-search-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 搜索卡：h60 radius20 白底三层轻阴影（官方实测），内部=放大镜+输入+分隔线+× */
+.searchBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 60px;
+  padding: 0 18px;
+  border-radius: 20px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow:
+    rgba(0, 0, 0, 0.04) 0 2px 4px,
+    0 0 4px rgba(0, 0, 0, 0.02),
+    0 12px 32px rgba(0, 0, 0, 0.08);
+}
+
+.searchIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary, #81858c);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  appearance: none;
+}
+
+.searchInput::placeholder {
+  color: var(--dsw-alias-label-secondary, #81858c);
+}
+
+.divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 22px;
+  background: var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.08));
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--dsw-alias-label-secondary, #81858c);
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 结果列表卡：输入卡下方（官方同浮层组；此处形态为近似——官方结果区未及细测） */
+.resultsPanel {
+  box-sizing: border-box;
+  max-height: 56vh;
+  margin-top: 8px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow:
+    rgba(0, 0, 0, 0.04) 0 2px 4px,
+    0 12px 32px rgba(0, 0, 0, 0.08);
+}
+
+.resultsEmpty {
+  padding: 20px 12px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, #81858c);
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .modalBox {
+    width: calc(100vw - 24px);
+    margin-top: 10vh;
+  }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- R10：透明背景在荣耀启动器被渲染成黑底（属主实见）→ 统一纯白（属主已允） -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

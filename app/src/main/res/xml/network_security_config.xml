@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #225（属主"用户可验证性"口径）：信任系统 + 用户安装的 CA。
+     不设 domain 特例：api.deepseek.com（BYOK 模式）与 chatbot.funthrive.cn（平台模式）
+     均允许被用户证书工具（mitmproxy/Fiddler 等）审计；把流量审计权交给设备持有人。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

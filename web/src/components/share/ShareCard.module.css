@@ -1,0 +1,208 @@
+.card {
+  container-type: inline-size;
+  --share-bg: var(--dsw-alias-bg-base);
+  --share-surface: var(--dsw-alias-bg-layer-2);
+  --share-text: var(--dsw-alias-label-primary);
+  --share-secondary: var(--dsw-alias-label-secondary);
+  --share-muted: var(--dsw-alias-label-secondary);
+  --share-border: var(--dsw-alias-border-l2);
+  --share-brand: var(--dsw-alias-brand-text);
+  --share-question: var(--dsw-specific-bubble);
+  --share-question-text: var(--dsw-alias-label-primary);
+  --share-chip-bg: var(--dsw-alias-markdown-tag);
+  --share-chip-text: var(--dsw-alias-label-primary);
+  --share-font: var(--font-family, "PingFang SC", "Microsoft YaHei", sans-serif);
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--share-border);
+  border-radius: clamp(18px, 4cqi, 32px);
+  background: var(--share-bg);
+  color: var(--share-text);
+  box-shadow: 0 20px 70px rgba(20, 28, 45, 0.12);
+  font-family: var(--share-font);
+  font-size: clamp(14px, 1.8cqi, 24px);
+  line-height: 1.75;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(22px, 4.5cqi, 56px) clamp(22px, 5.5cqi, 72px) 0;
+}
+
+.brand {
+  display: block;
+  width: auto;
+  height: clamp(22px, 3.2cqi, 36px);
+  max-width: 55%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.brandText {
+  color: var(--share-brand);
+  font-size: 1.2em;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+
+.kind {
+  padding: 0.28em 0.7em;
+  border-radius: 999px;
+  background: var(--share-chip-bg);
+  color: var(--share-chip-text);
+  font-size: 0.72em;
+}
+
+.body {
+  padding: clamp(22px, 4cqi, 52px) clamp(22px, 5.5cqi, 72px);
+}
+
+.question {
+  width: fit-content;
+  max-width: 88%;
+  margin: 0 0 clamp(22px, 4cqi, 48px) auto;
+  padding: clamp(12px, 2.2cqi, 26px) clamp(16px, 2.8cqi, 34px);
+  border-radius: 1.2em 1.2em 0.35em 1.2em;
+  background: var(--share-question);
+  color: var(--share-question-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thinking,
+.excerptDate,
+.sourcesLabel {
+  color: var(--share-muted);
+  font-size: 0.76em;
+}
+
+.thinking {
+  margin-bottom: clamp(16px, 2.5cqi, 30px);
+}
+
+.answer + .answer,
+.session + .session {
+  margin-top: clamp(30px, 5cqi, 64px);
+}
+
+.sessionTitle {
+  margin: 0 0 clamp(22px, 4cqi, 48px);
+  padding-bottom: clamp(12px, 2cqi, 24px);
+  border-bottom: 1px solid var(--share-border);
+  font-size: 1.35em;
+  line-height: 1.4;
+}
+
+.sources {
+  margin-top: clamp(24px, 4cqi, 48px);
+  padding-top: clamp(16px, 2.5cqi, 30px);
+  border-top: 1px solid var(--share-border);
+}
+
+.sourceNames {
+  margin-top: 0.35em;
+  color: var(--share-secondary);
+  font-size: 0.82em;
+  overflow-wrap: anywhere;
+}
+
+.excerptContext {
+  position: relative;
+  padding: clamp(14px, 2.5cqi, 30px);
+  border: 1px solid var(--share-border);
+  border-radius: 1em;
+  background: var(--share-surface);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, currentColor 22px, currentColor calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, currentColor 22px, currentColor calc(100% - 22px), transparent 100%);
+}
+
+.excerptContent {
+  color: var(--share-text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.excerptContent :global(.ds-markdown) {
+  margin: 0;
+}
+
+.excerptContent p,
+.excerptContent ul,
+.excerptContent ol,
+.excerptContent blockquote,
+.excerptContent pre,
+.excerptContent table {
+  margin-block: 0.65em;
+}
+
+.excerptDate {
+  margin-top: clamp(18px, 3cqi, 36px);
+  text-align: right;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: clamp(18px, 3cqi, 36px) clamp(22px, 5.5cqi, 72px);
+  border-top: 1px solid var(--share-border);
+  color: var(--share-muted);
+  font-size: 0.68em;
+}
+
+.footerBrand {
+  color: var(--share-brand);
+  font-weight: 700;
+}
+
+.pageNumber {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.card :global(.markdown-table-wrapper) {
+  width: 100%;
+  overflow: hidden;
+}
+
+.card :global(.markdown-table-wrapper table) {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.card :global(.md-code-block-banner) {
+  display: flex;
+}
+
+.card :global(.md-code-block-banner .name) {
+  padding: 8px 12px;
+  color: var(--share-muted);
+  font-size: 0.75em;
+}
+
+.card :global(.ds-markdown-cite) {
+  background: var(--share-chip-bg);
+  color: var(--share-chip-text);
+}
+
+.shareExportStage .card {
+  width: 1080px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: 24px;
+}
+
+@media (max-width: 640px) {
+  .footer {
+    flex-wrap: wrap;
+  }
+
+  .pageNumber {
+    flex-basis: 100%;
+  }
+}
