@@ -8,16 +8,23 @@
 
 <p align="center">
   <a href="https://chatbot.funthrive.cn/?utm_source=github"><strong>网页试聊</strong></a> ·
-  <a href="https://chatbot.funthrive.cn/dl/gravbit?utm_source=github"><strong>安卓下载</strong></a> ·
-  <a href="https://github.com/funthrive/gravbit/issues/new">问题反馈</a>
+  <a href="https://chatbot.funthrive.cn/dl/gravbit?utm_source=github"><strong>安卓下载</strong></a>
   <br><sub>Android 7.0 及以上</sub>
 </p>
 
-## 使用方式
+## 自带 API Key
 
-- **网页试聊**　免登录发送第一条消息。注册后可以跨端同步会话和按用量付费。
-- **自带 API Key**　在网页或安卓选择「自带 Key」，填入自己的 DeepSeek API Key。聊天请求由设备直连 API，Key 和会话保存在本地，调用费用由 API 账户结算。
-- **聊完可以继续用**　导入历史对话，阅读 Markdown、公式、表格和代码，或选几组问答导出图片。
+1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。
+2. **网页**点输入框下方的「自带 API Key」，再点「进入」。**安卓**点登录页底部的「自带 Key」。
+3. 粘贴 Key，点「进入」，即可发送消息。网页提示清理本地会话时，可先导出备份。
+
+无需注册 Gravbit。Key 和会话保存在本地，模型用量由你的 API 账户结算。
+
+## 界面预览
+
+| 网页试聊 | 安卓会话（模拟器） |
+| --- | --- |
+| <img src="docs/images/web-chat.png" width="520" alt="网页试聊的提问和回答"> | <img src="docs/images/android-chat.png" width="220" alt="安卓会话中显示公式和表格"> |
 
 ## 源码
 
@@ -56,4 +63,4 @@ pnpm build
 
 </details>
 
-Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)。第三方声明见 [NOTICE](NOTICE)。
+Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)。第三方声明见 [NOTICE](NOTICE)。[问题反馈](https://github.com/funthrive/gravbit/issues/new)
