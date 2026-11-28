@@ -63,4 +63,8 @@ pnpm build
 
 </details>
 
-Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)。第三方声明见 [NOTICE](NOTICE)。[问题反馈](https://github.com/funthrive/gravbit/issues/new)
+Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)。第三方声明见 [NOTICE](NOTICE)。
+
+## 技术交流
+
+在 QQ 搜索群号 `1137163217` 加入 Gravbit 技术交流群。也可以在 GitHub 提交[问题反馈](https://github.com/funthrive/gravbit/issues/new)。
