@@ -1,0 +1,68 @@
+.host {
+  display: contents;
+}
+
+.menu {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: max-content;
+  min-width: min(124px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-3);
+  box-shadow: 0 10px 34px rgba(18, 25, 38, 0.2);
+  animation: menu-in 120ms ease-out;
+}
+
+.menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 0 auto;
+  min-height: 0;
+  height: 34px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu button svg {
+  display: block;
+}
+
+.selectAllIcon {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.25px dashed currentColor;
+  border-radius: 3px;
+}
+
+.menu button:hover {
+  background: var(--dsw-specific-sidebar-nav-item-hover);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

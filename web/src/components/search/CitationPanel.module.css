@@ -1,0 +1,61 @@
+/* W-13 引用来源面板 */
+.panel {
+  width: 520px;
+  max-width: calc(100vw - 32px);
+  border-radius: 18px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, #81858c);
+}
+
+.index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-skeleton);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.site {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.url {
+  font-size: 12px;
+  color: var(--dsw-alias-brand-text);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.url:hover {
+  text-decoration: underline;
+}
+
+.snippet {
+  margin: 0;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--dsw-alias-label-secondary, #555);
+}
+
+.date {
+  font-size: 12px;
+}

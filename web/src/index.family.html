@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <!-- Gravbit 家人版：品牌图标 + PWA（iOS 添加到主屏幕/standalone）+ 更新检测锚点 -->
+    <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png?v=3" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=3" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/brand/gravbit-mark.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Gravbit" />
+    <meta name="theme-color" content="#082E83" />
+    <meta name="application-version" content="__APPLICATION_VERSION__" />
+    <meta name="build-time" content="__BUILD_TIME__" />
+    <title>Gravbit</title>
+    <!-- 首屏启动壳：main.js 下载/解析期间不再白屏；React 首帧后淡出移除 -->
+    <style>
+      :root {
+        --boot-brand: #082e83;
+      }
+
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #f7f9fc;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+          'Microsoft YaHei', sans-serif;
+        transition: opacity 0.3s ease;
+      }
+
+      #boot-splash.boot-leave {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .boot-logo {
+        width: 64px;
+        height: 64px;
+        object-fit: contain;
+        animation: boot-pulse 1.8s ease-in-out infinite;
+      }
+
+      .boot-name {
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--boot-brand);
+      }
+
+      .boot-progress {
+        width: 124px;
+        height: 3px;
+        margin-top: 2px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgba(8, 46, 131, 0.12);
+      }
+
+      .boot-progress span {
+        display: block;
+        width: 42%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--boot-brand);
+        animation: boot-slide 1.25s ease-in-out infinite;
+      }
+
+      .boot-tip {
+        font-size: 12px;
+        line-height: 18px;
+        color: #7a8294;
+      }
+
+      @keyframes boot-pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+
+        50% {
+          opacity: 0.82;
+          transform: scale(0.97);
+        }
+      }
+
+      @keyframes boot-slide {
+        0% {
+          transform: translateX(-110%);
+        }
+
+        100% {
+          transform: translateX(340%);
+        }
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --boot-brand: #8fa9f5;
+        }
+
+        #boot-splash {
+          background: #101114;
+        }
+
+        .boot-name {
+          color: var(--boot-brand);
+        }
+
+        .boot-progress {
+          background: rgba(199, 214, 255, 0.16);
+        }
+
+        .boot-tip {
+          color: #8b93a3;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-logo,
+        .boot-progress span {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot-splash" role="status" aria-live="polite">
+      <img
+        class="boot-logo"
+        src="/brand/gravbit-mark.svg"
+        alt=""
+        draggable="false"
+        onerror="this.style.display='none'"
+      />
+      <div class="boot-name">Gravbit</div>
+      <div class="boot-progress"><span></span></div>
+      <div class="boot-tip">正在加载对话…</div>
+    </div>
+    <div id="root"></div>
+  </body>
+</html>

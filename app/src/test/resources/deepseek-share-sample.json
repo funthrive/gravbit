@@ -1,0 +1,685 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "biz_code": 0,
+    "biz_msg": "",
+    "biz_data": {
+      "title": "Sample 1",
+      "messages": [
+        {
+          "message_id": 7,
+          "parent_id": 6,
+          "model": "",
+          "role": "USER",
+          "thinking_enabled": true,
+          "ban_edit": false,
+          "ban_regenerate": false,
+          "status": "FINISHED",
+          "incomplete_message": null,
+          "accumulated_token_usage": 1659,
+          "feedback": null,
+          "inserted_at": 1700000000,
+          "search_enabled": true,
+          "fragments": [
+            {
+              "id": 1,
+              "type": "REQUEST",
+              "content": "Synthetic text. "
+            }
+          ],
+          "has_pending_fragment": false,
+          "auto_continue": false,
+          "extra_search_providers": []
+        },
+        {
+          "message_id": 8,
+          "parent_id": 7,
+          "model": "",
+          "role": "ASSISTANT",
+          "thinking_enabled": true,
+          "ban_edit": false,
+          "ban_regenerate": false,
+          "status": "FINISHED",
+          "incomplete_message": null,
+          "accumulated_token_usage": 2419,
+          "feedback": null,
+          "inserted_at": 1700000000,
+          "search_enabled": true,
+          "fragments": [
+            {
+              "id": 2,
+              "type": "THINK",
+              "content": "Synthetic text. ",
+              "elapsed_secs": 1.208161364,
+              "references": [],
+              "stage_id": 1
+            },
+            {
+              "id": 3,
+              "type": "TOOL_SEARCH",
+              "status": "FINISHED",
+              "content": "Synthetic text. ",
+              "queries": [
+                {
+                  "query": "Sample 2"
+                },
+                {
+                  "query": "Sample 3"
+                },
+                {
+                  "query": "Sample 4"
+                },
+                {
+                  "query": "Sample 5"
+                }
+              ],
+              "results": [
+                {
+                  "url": "https://example.com/source-6",
+                  "title": "Sample 7",
+                  "snippet": "Sample 8",
+                  "cite_index": null,
+                  "published_at": 1791993600.0,
+                  "site_icon": "https://example.com/source-9",
+                  "site_name": "Sample 10",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-11",
+                  "title": "Sample 12",
+                  "snippet": "Sample 13",
+                  "cite_index": null,
+                  "published_at": 1778256000.0,
+                  "site_icon": "https://example.com/source-14",
+                  "site_name": "Sample 15",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-16",
+                  "title": "Sample 17",
+                  "snippet": "Sample 18",
+                  "cite_index": null,
+                  "published_at": 1790092800.0,
+                  "site_icon": "https://example.com/source-19",
+                  "site_name": "Sample 20",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-21",
+                  "title": "Sample 22",
+                  "snippet": "Sample 23",
+                  "cite_index": null,
+                  "published_at": 1774886400.0,
+                  "site_icon": "https://example.com/source-24",
+                  "site_name": "Sample 25",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-26",
+                  "title": "Sample 27",
+                  "snippet": "Sample 28",
+                  "cite_index": null,
+                  "published_at": 1791475200.0,
+                  "site_icon": "https://example.com/source-29",
+                  "site_name": "Sample 30",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-31",
+                  "title": "Sample 32",
+                  "snippet": "Sample 33",
+                  "cite_index": null,
+                  "published_at": 1778688000.0,
+                  "site_icon": "https://example.com/source-34",
+                  "site_name": "Sample 35",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-36",
+                  "title": "Sample 37",
+                  "snippet": "Sample 38",
+                  "cite_index": null,
+                  "published_at": 1791993600.0,
+                  "site_icon": "https://example.com/source-39",
+                  "site_name": "Sample 40",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-41",
+                  "title": "Sample 42",
+                  "snippet": "Sample 43",
+                  "cite_index": null,
+                  "published_at": 1793894400.0,
+                  "site_icon": "https://example.com/source-44",
+                  "site_name": "Sample 45",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-46",
+                  "title": "Sample 47",
+                  "snippet": "Sample 48",
+                  "cite_index": null,
+                  "published_at": 1785945600.0,
+                  "site_icon": "https://example.com/source-49",
+                  "site_name": "Sample 50",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-51",
+                  "title": "Sample 52",
+                  "snippet": "Sample 53",
+                  "cite_index": null,
+                  "published_at": 1761235200.0,
+                  "site_icon": "https://example.com/source-54",
+                  "site_name": "Sample 55",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-56",
+                  "title": "Sample 57",
+                  "snippet": "Sample 58",
+                  "cite_index": null,
+                  "published_at": 1786291200.0,
+                  "site_icon": "https://example.com/source-59",
+                  "site_name": "Sample 60",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-61",
+                  "title": "Sample 62",
+                  "snippet": "Sample 63",
+                  "cite_index": null,
+                  "published_at": 1793894400.0,
+                  "site_icon": "https://example.com/source-64",
+                  "site_name": "Sample 65",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-66",
+                  "title": "Sample 67",
+                  "snippet": "Sample 68",
+                  "cite_index": null,
+                  "published_at": 1794585600.0,
+                  "site_icon": "https://example.com/source-69",
+                  "site_name": "Sample 70",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-71",
+                  "title": "Sample 72",
+                  "snippet": "Sample 73",
+                  "cite_index": null,
+                  "published_at": 1760112000.0,
+                  "site_icon": "https://example.com/source-74",
+                  "site_name": "Sample 75",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-76",
+                  "title": "Sample 77",
+                  "snippet": "Sample 78",
+                  "cite_index": null,
+                  "published_at": 1778256000.0,
+                  "site_icon": "https://example.com/source-79",
+                  "site_name": "Sample 80",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-81",
+                  "title": "Sample 82",
+                  "snippet": "Sample 83",
+                  "cite_index": null,
+                  "published_at": 1781280000.0,
+                  "site_icon": "https://example.com/source-84",
+                  "site_name": "Sample 85",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-86",
+                  "title": "Sample 87",
+                  "snippet": "Sample 88",
+                  "cite_index": null,
+                  "published_at": 1774540800.0,
+                  "site_icon": "https://example.com/source-89",
+                  "site_name": "Sample 90",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-91",
+                  "title": "Sample 92",
+                  "snippet": "Sample 93",
+                  "cite_index": null,
+                  "published_at": 1777478400.0,
+                  "site_icon": "https://example.com/source-94",
+                  "site_name": "Sample 95",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-96",
+                  "title": "Sample 97",
+                  "snippet": "Sample 98",
+                  "cite_index": null,
+                  "published_at": 1792425600.0,
+                  "site_icon": "https://example.com/source-99",
+                  "site_name": "Sample 100",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-101",
+                  "title": "Sample 102",
+                  "snippet": "Sample 103",
+                  "cite_index": null,
+                  "published_at": 1778601600.0,
+                  "site_icon": "https://example.com/source-104",
+                  "site_name": "Sample 105",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-106",
+                  "title": "Sample 107",
+                  "snippet": "Sample 108",
+                  "cite_index": null,
+                  "published_at": 1778601600.0,
+                  "site_icon": "https://example.com/source-109",
+                  "site_name": "Sample 110",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-111",
+                  "title": "Sample 112",
+                  "snippet": "Sample 113",
+                  "cite_index": null,
+                  "published_at": 1759161600.0,
+                  "site_icon": "https://example.com/source-114",
+                  "site_name": "Sample 115",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-116",
+                  "title": "Sample 117",
+                  "snippet": "Sample 118",
+                  "cite_index": null,
+                  "published_at": 1793721600.0,
+                  "site_icon": "https://example.com/source-119",
+                  "site_name": "Sample 120",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-121",
+                  "title": "Sample 122",
+                  "snippet": "Sample 123",
+                  "cite_index": null,
+                  "published_at": 1767542400.0,
+                  "site_icon": "https://example.com/source-124",
+                  "site_name": "Sample 125",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-126",
+                  "title": "Sample 127",
+                  "snippet": "Sample 128",
+                  "cite_index": null,
+                  "published_at": 1757260800.0,
+                  "site_icon": "https://example.com/source-129",
+                  "site_name": "Sample 130",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-131",
+                  "title": "Sample 132",
+                  "snippet": "Sample 133",
+                  "cite_index": null,
+                  "published_at": 1768233600.0,
+                  "site_icon": "https://example.com/source-134",
+                  "site_name": "Sample 135",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-136",
+                  "title": "Sample 137",
+                  "snippet": "Sample 138",
+                  "cite_index": null,
+                  "published_at": null,
+                  "site_icon": "https://example.com/source-139",
+                  "site_name": "Sample 140",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-141",
+                  "title": "Sample 142",
+                  "snippet": "Sample 143",
+                  "cite_index": null,
+                  "published_at": 1768233600.0,
+                  "site_icon": "https://example.com/source-144",
+                  "site_name": "Sample 145",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-146",
+                  "title": "Sample 147",
+                  "snippet": "Sample 148",
+                  "cite_index": null,
+                  "published_at": 1782316800.0,
+                  "site_icon": "https://example.com/source-149",
+                  "site_name": "Sample 150",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-151",
+                  "title": "Sample 152",
+                  "snippet": "Sample 153",
+                  "cite_index": null,
+                  "published_at": 1778947200.0,
+                  "site_icon": "https://example.com/source-154",
+                  "site_name": "Sample 155",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-156",
+                  "title": "Sample 157",
+                  "snippet": "Sample 158",
+                  "cite_index": null,
+                  "published_at": 1778428800.0,
+                  "site_icon": "https://example.com/source-159",
+                  "site_name": "Sample 160",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                },
+                {
+                  "url": "https://example.com/source-161",
+                  "title": "Sample 162",
+                  "snippet": "Sample 163",
+                  "cite_index": null,
+                  "published_at": 1778774400.0,
+                  "site_icon": "https://example.com/source-164",
+                  "site_name": "Sample 165",
+                  "query_indexes": [
+                    0
+                  ],
+                  "provider": null
+                }
+              ],
+              "stage_id": 1
+            },
+            {
+              "id": 4,
+              "type": "THINK",
+              "content": "Synthetic text. ",
+              "elapsed_secs": 1.608101321,
+              "references": [],
+              "stage_id": 2
+            },
+            {
+              "id": 5,
+              "type": "TOOL_OPEN",
+              "status": "FINISHED",
+              "result": {
+                "url": "https://example.com/source-166",
+                "title": "Sample 167",
+                "snippet": "Sample 168",
+                "cite_index": null,
+                "published_at": 1791993600.0,
+                "site_icon": "https://example.com/source-169",
+                "site_name": "Sample 170",
+                "query_indexes": [
+                  0
+                ],
+                "provider": null
+              },
+              "reference": {
+                "id": 3,
+                "type": "TOOL_SEARCH",
+                "urls": []
+              },
+              "stage_id": 2
+            },
+            {
+              "id": 6,
+              "type": "TOOL_OPEN",
+              "status": "FINISHED",
+              "result": {
+                "url": "https://example.com/source-171",
+                "title": "Sample 172",
+                "snippet": "Sample 173",
+                "cite_index": null,
+                "published_at": 1778256000.0,
+                "site_icon": "https://example.com/source-174",
+                "site_name": "Sample 175",
+                "query_indexes": [
+                  0
+                ],
+                "provider": null
+              },
+              "reference": {
+                "id": 3,
+                "type": "TOOL_SEARCH",
+                "urls": []
+              },
+              "stage_id": 2
+            },
+            {
+              "id": 7,
+              "type": "TOOL_OPEN",
+              "status": "FINISHED",
+              "result": {
+                "url": "https://example.com/source-176",
+                "title": "Sample 177",
+                "snippet": "Sample 178",
+                "cite_index": null,
+                "published_at": 1790092800.0,
+                "site_icon": "https://example.com/source-179",
+                "site_name": "Sample 180",
+                "query_indexes": [
+                  0
+                ],
+                "provider": null
+              },
+              "reference": {
+                "id": 3,
+                "type": "TOOL_SEARCH",
+                "urls": []
+              },
+              "stage_id": 2
+            },
+            {
+              "id": 8,
+              "type": "TOOL_OPEN",
+              "status": "FINISHED",
+              "result": {
+                "url": "https://example.com/source-181",
+                "title": "Sample 182",
+                "snippet": "Sample 183",
+                "cite_index": null,
+                "published_at": 1794585600.0,
+                "site_icon": "https://example.com/source-184",
+                "site_name": "Sample 185",
+                "query_indexes": [
+                  0
+                ],
+                "provider": null
+              },
+              "reference": {
+                "id": 3,
+                "type": "TOOL_SEARCH",
+                "urls": []
+              },
+              "stage_id": 2
+            },
+            {
+              "id": 9,
+              "type": "THINK",
+              "content": "Synthetic text. ",
+              "elapsed_secs": 1.169414805,
+              "references": [],
+              "stage_id": 3
+            },
+            {
+              "id": 10,
+              "type": "RESPONSE",
+              "content": "Synthetic text. [reference:0] [reference:1] [reference:2] [reference:3] [reference:4] [reference:5] [reference:6] [reference:7] [reference:8] [reference:9] [reference:10] [reference:11] [reference:12]",
+              "references": [
+                {
+                  "id": 7,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 6,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 7,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 6,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 3,
+                  "type": "TOOL_SEARCH",
+                  "urls": [
+                    "https://example.com/source-186"
+                  ]
+                },
+                {
+                  "id": 5,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 8,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 3,
+                  "type": "TOOL_SEARCH",
+                  "urls": [
+                    "https://example.com/source-187"
+                  ]
+                },
+                {
+                  "id": 8,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 5,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 8,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 7,
+                  "type": "TOOL_OPEN"
+                },
+                {
+                  "id": 7,
+                  "type": "TOOL_OPEN"
+                }
+              ],
+              "stage_id": 3
+            }
+          ],
+          "conversation_mode": "Sample 188",
+          "has_pending_fragment": false,
+          "auto_continue": false,
+          "extra_search_providers": []
+        }
+      ],
+      "model_type": "default"
+    }
+  }
+}

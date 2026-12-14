@@ -1,0 +1,14 @@
+Gravbit
+
+The Android app bundles the MathJax 3.2.2 browser distribution.
+Copyright (c) 2009–2018 The MathJax Consortium.
+MathJax is distributed under the Apache License, Version 2.0.
+See app/src/main/assets/math/LICENSE and app/src/main/assets/math/NOTICE.
+
+The web client incorporates DeepSeek's chat-demo under the MIT License.
+See web/LICENSE for the upstream copyright and license notice.
+The bundled PDF.js worker includes its Mozilla Foundation and Apache-2.0
+license notice in web/src/assets/pdf/worker.mjs.
+
+The Apache License grants no rights to use the Gravbit name or logo
+beyond the uses permitted by section 6 of the license.
