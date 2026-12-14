@@ -26,7 +26,7 @@ c3c725e6d926f257bab3883794a078285719166df912bf41ed9df18c173298dd  app/src/main/j
 318971fa42c734a97e93cf3349f817c411fcbefe2255be79dc63ee797f9d8793  app/src/main/java/cn/funthrive/gravbit/chat/LocalPdfSplit.kt
 a7f77bc758ee6ce6bf2f5e83188ae605214b704432cc9421ee31029d0cc81f81  app/src/main/java/cn/funthrive/gravbit/chat/Model.kt
 f821cdc3104f3d644d7c71b06ba928146351b64e1c13a37e43e923d0b47db3cb  app/src/main/java/cn/funthrive/gravbit/chat/ShareImport.kt
-50d2e0fc75daf3ce536d56c03c775b8c0fb9b187b165918a38b3f2100762e068  app/src/main/java/cn/funthrive/gravbit/chat/StreamFrameCadence.kt
+3ac098266dc00f05e49f56e096800feedf539dd2d6e36128596539ae0dfb1862  app/src/main/java/cn/funthrive/gravbit/chat/StreamFrameCadence.kt
 759f611efbfed34aaa8bbbd7fcba4f2461927838a71e2bb8e612f7109c61dfcb  app/src/main/java/cn/funthrive/gravbit/data/AutoRead.kt
 154bb3c525ad5b61a69f1910f5dbd48fe08501db15a441e54072d4f2ecf45b1e  app/src/main/java/cn/funthrive/gravbit/data/ByokStore.kt
 c2be5ad592ac9477b7c198e0cce29f1a039e14e73634e113b29692a67ac90106  app/src/main/java/cn/funthrive/gravbit/data/ComposerStore.kt
@@ -129,7 +129,7 @@ eb7bf2b95d6c6d2dacd3631f465d8ceccbc964ceb4565dee02a96efb4e6bf459  app/src/main/r
 a3f000617d1246271922c9da6fe35d06cd5a8b5b7a0d9acaa4dbaf10ed0e995d  app/src/test/java/cn/funthrive/gravbit/chat/ArchiveSplitAttachmentTest.kt
 42d8d62acc54ac82adf9c342875f6f2a7f1be9b32d6850114f5e7a4a8caad2ee  app/src/test/java/cn/funthrive/gravbit/chat/LocalPdfSplitTest.kt
 08c50e693bad48e79a666136d7fd1571f292b3e2ad98a055e1218d3d4a82aa65  app/src/test/java/cn/funthrive/gravbit/chat/ShareImportTest.kt
-7e61e60ac9cf02db763049abd0076e00a51a90800517ea99c5694240dd3fffe8  app/src/test/java/cn/funthrive/gravbit/chat/StreamFrameCadenceTest.kt
+40e98191d06bb2630ff1cd7e4338889561e3148eed8e9b587a94bef23d149099  app/src/test/java/cn/funthrive/gravbit/chat/StreamFrameCadenceTest.kt
 0beb2eac9efaa0cd4f96e911b40a93ae301a663994d15ef0eebd1de0333685c3  app/src/test/java/cn/funthrive/gravbit/net/BspatchTest.kt
 90c29df4c0b879a0e59ab95de2e493fbebbc7fba70338bfbf8beb33eec0801d5  app/src/test/java/cn/funthrive/gravbit/net/DeleteQuoteTest.kt
 c7c99b1fa5564efd10e5b26afd2daf0c8d7d9bb41e552ae63d4cdebc9be1b729  app/src/test/java/cn/funthrive/gravbit/net/MetaPriceTest.kt
