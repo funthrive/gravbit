@@ -1,70 +1,31 @@
 <p align="center">
-  <img src="web/src/assets/brand/gravbit-mark.svg" width="76" alt="">
+  <img src="docs/gravbit-hero.svg" width="960" alt="Gravbit · Web、Android、BYOK。右侧为界面示意图，并非实机截图。">
 </p>
 
-<h1 align="center">Gravbit</h1>
-
-<p align="center">网页和安卓 AI 对话。打开网页即可试聊，也可以用自己的 API Key。</p>
+<h1 align="center">自带密钥的 AI 对话</h1>
 
 <p align="center">
-  <a href="https://chatbot.funthrive.cn/?utm_source=github"><strong>网页试聊</strong></a> ·
-  <a href="https://chatbot.funthrive.cn/dl/gravbit?utm_source=github"><strong>安卓下载</strong></a>
-  <br><sub>Android 7.0 及以上</sub>
+  <a href="https://chatbot.funthrive.cn/?utm_source=github"><strong>打开网页</strong></a> ·
+  <a href="https://chatbot.funthrive.cn/dl/gravbit?utm_source=github"><strong>下载 Android 版</strong></a> ·
+  <a href="docs/BUILD.md"><strong>本地构建</strong></a>
 </p>
 
-## 自带 API Key
+## 开始对话
 
-1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。
-2. **网页**点输入框下方的「自带 API Key」，再点「进入」。**安卓**点登录页底部的「自带 Key」。
-3. 粘贴 Key，点「进入」，即可发送消息。网页提示清理本地会话时，可先导出备份。
+- **先试聊**：打开网页，直接使用试聊入口。
+- **用自己的 DeepSeek API Key**：网页点「自带 API Key」；Android 在登录页底部点「自带 Key」。
+- **在手机上使用**：下载安装 Android 版，支持 Android 7.0 及以上。
 
-无需注册 Gravbit。Key 和会话保存在本地，模型用量由你的 API 账户结算。
+自带密钥（BYOK）不需要注册 Gravbit。到 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，填入后即可对话。密钥和会话保存在本地，请求直接发送给模型服务商，费用由你的 API 账户结算。清除应用数据或浏览器站点数据前，记得先导出会话。
 
-## 界面预览
+## 看源码
 
-| 网页试聊 | 安卓会话（模拟器） |
-| --- | --- |
-| <img src="docs/images/web-chat.png" width="520" alt="网页试聊的提问和回答"> | <img src="docs/images/android-chat.png" width="220" alt="安卓会话中显示公式和表格"> |
+- [Android 客户端](app/)：Kotlin 和 Jetpack Compose。
+- [网页客户端](web/)：React；[独立页面模板](web/public-pages/)也在仓库里。
+- [脱敏源码快照](https://github.com/funthrive/gravbit/tree/oss/sanitized-source)：不连正式服务，适合本地查看。正式账号、同步、试用和计费依赖托管服务，不在快照里。
 
-## 源码
+## 反馈与许可
 
-| 目录 | 内容 |
-| --- | --- |
-| [app/](app/) | 日常发布的原生安卓客户端，使用 Kotlin 和 Jetpack Compose |
-| [web/](web/) | React 网页客户端及访客、登录、注册、找回、分享、下载和协议页面模板 |
+找到可复现的问题？欢迎 [提交 Issue](https://github.com/funthrive/gravbit/issues/new)。请注明平台和版本、复现步骤和预期结果；不要附上 API Key、Cookie 或私人对话。
 
-账号、同步、试用和计费由平台服务提供。登录等页面模板由服务端传入展示数据。自带 Key 模式的对话直接使用模型服务商的 API。
-
-<details>
-<summary>本地构建</summary>
-
-**Android** 需要 JDK 17 和 Android SDK 35。用 Android Studio 打开仓库，或运行以下命令。Windows 使用 `gradlew.bat`。
-
-```sh
-./gradlew :app:assembleDebug :app:testDebugUnitTest
-```
-
-调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。如果设备上装有官方包，请在模拟器或另一台设备安装调试包，避免签名冲突影响现有会话数据。
-
-运行 `./gradlew :app:assembleRelease` 可构建启用 R8 的未签名发布包。
-
-**Web** 需要 Node.js 24 和 pnpm 11。
-
-```sh
-cd web
-pnpm install --frozen-lockfile
-pnpm dev
-pnpm test
-pnpm type
-pnpm build
-```
-
-本地 Key 设置入口为 `http://127.0.0.1:8090/byok/app`。生产构建输出在 `web/dist/`。独立页面模板位于 [web/public-pages/](web/public-pages/)。
-
-</details>
-
-Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)。第三方声明见 [NOTICE](NOTICE)。
-
-## 技术交流
-
-在 QQ 搜索群号 `1137163217` 加入 Gravbit 技术交流群。也可以在 GitHub 提交[问题反馈](https://github.com/funthrive/gravbit/issues/new)。
+源码采用 [Apache-2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)；其他归属见 [NOTICE](NOTICE)。

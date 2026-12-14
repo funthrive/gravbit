@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Gravbit</title>
+  <desc id="desc">Gravbit, a web and Android AI chat client with bring-your-own-key support. A schematic shows a desktop chat and phone.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#101524"/><stop offset="1" stop-color="#21183C"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#996BDE" stop-opacity=".4"/><stop offset="1" stop-color="#996BDE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x2="1" y2="1">
+      <stop stop-color="#FFF3C8"/><stop offset="1" stop-color="#FFB572"/>
+    </linearGradient>
+    <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M34 0H0V34" fill="none" stroke="#D5C7F1" stroke-opacity=".1"/>
+    </pattern>
+    <clipPath id="clip"><rect width="1200" height="420" rx="34"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <path fill="url(#night)" d="M0 0H1200V420H0z"/>
+    <ellipse cx="970" cy="204" rx="524" ry="316" fill="url(#glow)"/>
+    <path fill="url(#grid)" d="M557 0h643v420H557z"/>
+    <g fill="none" stroke="#D7B9FF" stroke-opacity=".18">
+      <ellipse cx="893" cy="207" rx="309" ry="148" transform="rotate(-14 893 207)"/>
+      <ellipse cx="893" cy="207" rx="349" ry="173" transform="rotate(-14 893 207)"/>
+    </g>
+    <circle cx="643" cy="105" r="5" fill="#F1B982"/>
+    <circle cx="1102" cy="303" r="4" fill="#C8ADFF"/>
+    <circle cx="1039" cy="61" r="3" fill="#F5DCAC"/>
+    <path d="M1136 73v16m-8-8h16m-563 219v14m-7-7h14" stroke="#F1D9AC" stroke-linecap="round" stroke-width="1.6"/>
+    <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+      <g transform="translate(75 59)">
+        <rect width="66" height="66" rx="22" fill="#2E2443" stroke="#705A89"/>
+        <path d="m33 12 5.3 14.3L53 33l-14.7 5.4L33 53l-5.4-14.6L13 33l14.6-6.7z" fill="url(#gold)"/>
+        <circle cx="49" cy="17" r="3.2" fill="#C9B4FF"/>
+      </g>
+      <text x="75" y="215" font-size="108" font-weight="740" letter-spacing="-7" fill="#FFF7F2">Gravbit</text>
+      <text x="81" y="266" font-size="26" letter-spacing=".5" fill="#E0D2EE">Your key. Your conversation.</text>
+      <g transform="translate(81 307)" text-anchor="middle" font-size="14" font-weight="700" letter-spacing="1.05">
+        <rect width="82" height="35" rx="17.5" fill="#2D233F" stroke="#695880"/>
+        <rect x="94" width="108" height="35" rx="17.5" fill="#2D233F" stroke="#695880"/>
+        <rect x="214" width="84" height="35" rx="17.5" fill="#2D233F" stroke="#695880"/>
+        <text x="41" y="22.5" fill="#E5D8FA">WEB</text>
+        <text x="148" y="22.5" fill="#E5D8FA">ANDROID</text>
+        <text x="256" y="22.5" fill="#FAD4AC">BYOK</text>
+      </g>
+      <g transform="translate(629 78)">
+        <rect x="4" y="9" width="426" height="252" rx="22" fill="#110B20" opacity=".46"/>
+        <rect width="426" height="252" rx="22" fill="#191527" stroke="#8973A7" stroke-width="1.4"/>
+        <path d="M0 40h426M98 40v212" stroke="#57466B"/>
+        <circle cx="20" cy="20" r="3" fill="#F2B78C"/>
+        <circle cx="32" cy="20" r="3" fill="#A890BC"/>
+        <circle cx="44" cy="20" r="3" fill="#765D91"/>
+        <text x="64" y="24" fill="#C8BAD7" font-size="12" letter-spacing="1.25">GRAVBIT / WEB</text>
+        <rect x="15" y="55" width="68" height="28" rx="9" fill="#302344"/>
+        <path d="M25 68h12m-6-6v12M24 104h50m-50 15h35m-35 15h41" stroke="#8B77A6" stroke-width="3" stroke-linecap="round"/>
+        <rect x="207" y="59" width="172" height="32" rx="11" fill="#4C335B"/>
+        <text x="222" y="80" fill="#FFE4D1" font-size="12">Show me one clear idea.</text>
+        <circle cx="125" cy="114" r="11" fill="#6A4D85"/>
+        <path d="M125 107l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#F5D0A6"/>
+        <path d="M145 110h155m-155 14h120" stroke="#B19EC4" stroke-width="4" stroke-linecap="round"/>
+        <rect x="144" y="137" width="166" height="46" rx="9" fill="#272037" stroke="#57476D"/>
+        <text x="158" y="165" font-size="11.5" fill="#F1D2B3" font-family="Consolas, monospace">idea → example → next step</text>
+        <rect x="114" y="205" width="216" height="30" rx="10" fill="#282038" stroke="#59466D"/>
+        <path d="M129 220h104" stroke="#8D7AA3" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="311" cy="220" r="8" fill="#AF8CC9"/>
+        <path d="M308 220h5m-2-3 3 3-3 3" stroke="#24192E" stroke-width="1.3" stroke-linecap="round" fill="none"/>
+      </g>
+      <g transform="translate(1002 117)">
+        <rect x="7" y="10" width="132" height="233" rx="26" fill="#100D1F" opacity=".48"/>
+        <rect width="132" height="233" rx="26" fill="#342344" stroke="#B39BC8" stroke-width="1.6"/>
+        <rect x="7" y="7" width="118" height="219" rx="20" fill="#1A1427" stroke="#68557B"/>
+        <rect x="47" y="15" width="38" height="7" rx="3.5" fill="#4C3A60"/>
+        <text x="22" y="55" font-size="12" font-weight="650" fill="#F8EDD9">Gravbit</text>
+        <rect x="39" y="69" width="72" height="28" rx="8" fill="#64466F"/>
+        <path d="M49 83h51" stroke="#EDCBB8" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="25" cy="121" r="6" fill="#8E6FA7"/>
+        <path d="M40 117h65m-65 13h52m-70 18h82m-82 13h69" stroke="#A68DBD" stroke-width="3" stroke-linecap="round"/>
+        <rect x="17" y="185" width="98" height="23" rx="7" fill="#30233F" stroke="#695477"/>
+        <path d="M24 196h60" stroke="#8E75A3" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="103" cy="196" r="6" fill="#CFABCF"/>
+        <path d="M47 218h38" stroke="#756286" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+      <text x="1128" y="382" text-anchor="end" fill="#BBAACB" font-size="12" letter-spacing="2">INTERFACE SKETCH</text>
+    </g>
+  </g>
+  <rect x=".75" y=".75" width="1198.5" height="418.5" rx="33.25" fill="none" stroke="#795F93" stroke-width="1.5"/>
+</svg>
