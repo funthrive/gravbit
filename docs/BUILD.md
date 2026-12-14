@@ -2,6 +2,12 @@
 
 [返回项目首页](../README.md)
 
+## 官方安装包与本地构建
+
+- **日常使用**：到[官网下载页](https://chatbot.funthrive.cn/dl/gravbit)查看当前版本并安装。这是托管服务提供的下载入口，不是 GitHub Releases。
+- **开发或复现问题**：默认分支是公开源码，Android 版本见 [app/build.gradle.kts](../app/build.gradle.kts) 的 `versionName` 和 `versionCode`。公开源码和官网 APK 版本不同步时，请在反馈中注明你用的是哪一个。不要用本地调试包覆盖官网安装包。
+- **不连正式服务的源码**：选择[脱敏快照](https://github.com/funthrive/gravbit/tree/oss/sanitized-source)并按其 README 构建。该分支不含 Gradle Wrapper 二进制，需要自行安装 Gradle；账号、同步、计费和更新不适用。
+
 ## Android
 
 需要 JDK 17 和 Android SDK 35。用 Android Studio 打开仓库，或在仓库根目录运行：

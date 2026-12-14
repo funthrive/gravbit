@@ -18,6 +18,10 @@
 
 自带密钥（BYOK）不需要注册 Gravbit。到 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key，填入后即可对话。密钥和会话保存在本地，请求直接发送给模型服务商，费用由你的 API 账户结算。清除应用数据或浏览器站点数据前，记得先导出会话。
 
+## 下载与源码版本
+
+[官方下载页](https://chatbot.funthrive.cn/dl/gravbit)显示当前 Android 安装包的版本。GitHub 的默认分支是公开源码，不保证与官网下载的 APK 对应；也不要把本地调试包当作官方更新包。想了解该选哪个版本，见[安装与构建说明](docs/BUILD.md)。
+
 ## 看源码
 
 - [Android 客户端](app/)：Kotlin 和 Jetpack Compose。
@@ -26,6 +30,6 @@
 
 ## 反馈与许可
 
-找到可复现的问题？欢迎 [提交 Issue](https://github.com/funthrive/gravbit/issues/new)。请注明平台和版本、复现步骤和预期结果；不要附上 API Key、Cookie 或私人对话。
+找到可复现的问题？欢迎[填写问题反馈](https://github.com/funthrive/gravbit/issues/new?template=bug_report.yml)。请使用脱敏示例，不要提交 API Key、Cookie 或私人对话。
 
 源码采用 [Apache-2.0](LICENSE)。网页使用的上游 chat-demo 保留 [MIT 许可](web/LICENSE)；其他归属见 [NOTICE](NOTICE)。
