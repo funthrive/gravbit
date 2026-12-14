@@ -12,6 +12,8 @@
   <br><sub>Android 7.0 及以上</sub>
 </p>
 
+> 官网 APK 与 GitHub 源码是不同的更新渠道，版本可能不同。官网 APK 的实际版本以安装后显示的版本为准；从本仓库构建的 Android 版本以 [app/build.gradle.kts](app/build.gradle.kts) 为准。
+
 ## 自带 API Key
 
 1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。
