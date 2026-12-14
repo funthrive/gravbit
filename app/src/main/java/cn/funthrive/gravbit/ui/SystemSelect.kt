@@ -8,6 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +26,11 @@ import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.ceil
 import kotlin.math.floor
+
+internal interface LazySelectionText {
+    fun hasSameSources(other: LazySelectionText): Boolean
+    fun separatorBefore(index: Int): String
+}
 
 /**
  * One half-open selection in a message's displayed text. Every rendered leaf registers
@@ -49,12 +55,13 @@ object BlockSelectState {
         val key: FragmentKey,
         val end: Int,
         val coordinates: LayoutCoordinates,
-        val origin: Offset,
-        val clippedBounds: Rect,
+        val observedOrigin: Offset,
+        val observedBounds: Rect,
         val layout: TextLayoutResult?,
         val owner: Any?,
         val atomicRanges: List<IntRange>,
     ) {
+        val origin: Offset get() = coordinates.positionInRoot()
         val length: Int get() = end - key.start
         val drawnLength: Int
             get() {
@@ -67,7 +74,7 @@ object BlockSelectState {
             }
 
         fun clip(viewport: Rect): Rect =
-            if (coordinates.isAttached) clippedBounds.intersect(viewport) else Rect.Zero
+            if (coordinates.isAttached) coordinates.boundsInRoot().intersect(viewport) else Rect.Zero
 
         fun spanBounds(start: Int, end: Int, clip: Rect): Rect? {
             val text = layout ?: return clip
@@ -117,11 +124,14 @@ object BlockSelectState {
     private val dragOrder =
         compareBy<DragCandidate> { it.verticalDistance }.thenBy { it.horizontalDistance }
 
-    private var selection by mutableStateOf<MessageSelection?>(null)
+    private var selection by mutableStateOf<MessageSelection?>(null, referentialEqualityPolicy())
     private val fragments = mutableStateMapOf<Long, MutableMap<FragmentKey, Fragment>>()
     private val graphemeBoundariesByBlock = HashMap<Int, IntArray>()
 
     val msgId: Long? by derivedStateOf(structuralEqualityPolicy()) { selection?.id }
+    internal val wholeDocumentMessageId: Long? by derivedStateOf(structuralEqualityPolicy()) {
+        selection?.takeUnless { it.blocks is LazySelectionText }?.id
+    }
     val startBlock: Int by derivedStateOf(structuralEqualityPolicy()) { selection?.start?.block ?: 0 }
     val endBlock: Int by derivedStateOf(structuralEqualityPolicy()) { selection?.end?.block ?: 0 }
     var pressX by mutableStateOf(Float.NaN)
@@ -170,13 +180,19 @@ object BlockSelectState {
     ) {
         if (!coordinates.isAttached || startOffset >= endOffset) return
         val key = FragmentKey(blockIndex, startOffset)
-        // Position snapshots also invalidate the overlay when the same node moves while scrolling.
-        val placed = Fragment(
-            key, endOffset, coordinates, coordinates.positionInRoot(), coordinates.boundsInRoot(),
-            layout, owner, atomicRanges,
-        )
         val message = fragments.getOrPut(messageId) { mutableStateMapOf() }
         val previous = message[key]
+        val active = msgId == messageId
+        val sameFragment = previous != null && previous.coordinates === coordinates && previous.layout === layout &&
+            previous.owner === owner && previous.end == endOffset && previous.atomicRanges == atomicRanges
+        if (!active && sameFragment) return
+        // Hit tests read current coordinates. Capture scroll-dependent geometry only for the active overlay.
+        val placed = Fragment(
+            key, endOffset, coordinates,
+            if (active) coordinates.positionInRoot() else Offset.Unspecified,
+            if (active) coordinates.boundsInRoot() else Rect.Zero,
+            layout, owner, atomicRanges,
+        )
         if (previous == placed) return
         message[key] = placed
         if ((layout == null || atomicRanges.isNotEmpty()) &&
@@ -285,10 +301,17 @@ object BlockSelectState {
     /** A pending message can grow after the selected text. Replacements invalidate its offsets. */
     fun updateDocument(messageId: Long, blocks: List<String>) {
         val active = selection?.takeIf { it.id == messageId } ?: return
-        if (active.blocks == blocks) return
+        val previous = active.blocks
+        if (previous === blocks) return
+        // Comparing two lazy lists as Lists would render every block, including the offscreen tail.
+        if (previous is LazySelectionText && blocks is LazySelectionText) {
+            if (previous.hasSameSources(blocks)) return
+        } else if (previous !is LazySelectionText && blocks !is LazySelectionText && previous == blocks) {
+            return
+        }
         val prefixStable = active.end.block < blocks.size &&
-            (0 until active.end.block).all { active.blocks[it] == blocks[it] } &&
-            blocks[active.end.block].startsWith(active.blocks[active.end.block].take(active.end.offset))
+            (0 until active.end.block).all { previous[it] == blocks[it] } &&
+            blocks[active.end.block].startsWith(previous[active.end.block].take(active.end.offset))
         if (!prefixStable) {
             close()
             return
@@ -378,7 +401,9 @@ object BlockSelectState {
                 val text = active.blocks[index]
                 val from = if (index == active.start.block) active.start.offset else 0
                 val to = if (index == active.end.block) active.end.offset else text.length
-                if (index > active.start.block) append("\n\n")
+                if (index > active.start.block) {
+                    append((active.blocks as? LazySelectionText)?.separatorBefore(index) ?: "\n\n")
+                }
                 append(text, from, to)
             }
         }

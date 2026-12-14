@@ -1,5 +1,7 @@
 package cn.funthrive.gravbit.ui
 
+import android.content.Context
+import android.util.Base64
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -9,13 +11,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import cn.funthrive.gravbit.IncomingShares
+import cn.funthrive.gravbit.chat.AppChat
+import cn.funthrive.gravbit.chat.ImageUploader
+import cn.funthrive.gravbit.data.ByokStore
 import cn.funthrive.gravbit.data.CookieStore
+import cn.funthrive.gravbit.data.SettingsStore
 import cn.funthrive.gravbit.net.Api
+import cn.funthrive.gravbit.net.AvatarCache
+import cn.funthrive.gravbit.net.Config
 import cn.funthrive.gravbit.net.Http
+import cn.funthrive.gravbit.net.Meta
+import cn.funthrive.gravbit.net.Notices
+import cn.funthrive.gravbit.net.Presence
+import cn.funthrive.gravbit.net.Sync
+import cn.funthrive.gravbit.net.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** 页面路由（M3：聊天域待接入；注册/找回/账户/隐私已落地） */
 sealed interface Screen {
@@ -96,200 +115,251 @@ object Session {
     /** 登录页顶部一次性提示（如「密码已重置，请用新密码登录」），登录成功后清空 */
     var loginNotice by mutableStateOf<String?>(null)
 
-    var booted = false
+    @Volatile var booted = false
         private set
 
-    private lateinit var appContext: android.content.Context
+    private lateinit var appContext: Context
+    private var authTransition: Job? = null
+    private var accountExit: Job? = null
+    private val cookieLock = Any()
+
+    private fun launchAuthTransition(block: suspend () -> Unit) {
+        scope.launch(Dispatchers.Main.immediate) {
+            authTransition?.cancel()
+            authTransition = coroutineContext[Job]
+            block()
+        }
+    }
 
     /** BYOK 进入聊天（契约 §5.3：mode=byok 全程零 gate 请求，含 config/meta/sync） */
-    fun enterByokMode() {
+    fun enterByokMode() = launchAuthTransition { openByok() }
+
+    private suspend fun openByok() {
+        stopAccountSync()
         me = null
         BalanceCaps.clearForByok()
-        // R32（#041-①）：BYOK 与平台历史/设置完全分开
-        cn.funthrive.gravbit.chat.AppChat.switchAccount("byok")
-        cn.funthrive.gravbit.data.SettingsStore.switchScope("byok")
-        cn.funthrive.gravbit.chat.ImageUploader.clear()
-        resetTo(Screen.Home)
+        if (switchChatScope("byok")) resetTo(Screen.Home)
     }
 
-    fun exitByokMode() {
-        cn.funthrive.gravbit.data.ByokStore.exit()
-        cn.funthrive.gravbit.chat.AppChat.clearAccount("byok")
-        cn.funthrive.gravbit.chat.AppChat.switchAccount("guest")
-        cn.funthrive.gravbit.data.SettingsStore.switchScope("guest")
-        cn.funthrive.gravbit.chat.ImageUploader.clear()
+    fun exitByokMode() = launchAuthTransition {
+        resetTo(Screen.Loading)
+        withContext(Dispatchers.IO) { ByokStore.exit() }
+        AppChat.clearAccount("byok")
         me = null
-        resetTo(Screen.Login)
+        resetTo(Screen.ByokSetup)
     }
 
-    fun init(cookieStore: CookieStore, context: android.content.Context) {
-        if (booted) return
+    fun init(cookieStore: CookieStore, context: Context) {
+        if (::cookies.isInitialized) return
         appContext = context.applicationContext
         cookies = cookieStore
-        // 自管 Cookie（java.net.CookieManager 的 RFC2965 引号改写会导致服务端 401，见 CookieStore）
-        cookies.load()
         Http.onSetCookie = { raw ->
-            cookies.update(raw)
-            Http.authCookie = cookies.sessionCookie
+            synchronized(cookieLock) {
+                cookies.update(raw)
+                Http.authCookie = cookies.sessionCookie
+            }
         }
-        Http.authCookie = cookies.sessionCookie
-        booted = true
-        boot()
+        launchAuthTransition {
+            booted = true
+            if (ByokStore.isByok && ByokStore.hasKey) openByok()
+            else resetTo(Screen.ByokSetup)
+        }
     }
 
-    private fun syncCookieToHttp() {
-        Http.authCookie = cookies.sessionCookie
+    private fun authPrefs() = appContext.getSharedPreferences("gravbit_auth", Context.MODE_PRIVATE)
+
+    /** 仅用于匹配已验证过的本地历史。Cookie 的签名仍由服务器验证。 */
+    private fun cachedAccount(cookie: String, lastUid: String?): String? {
+        if (lastUid.isNullOrBlank() || lastUid == "guest" || lastUid == "byok" ||
+            !cookie.startsWith("cb_sess=")) return null
+        val value = cookie.removePrefix("cb_sess=")
+        val separator = value.indexOf('.')
+        if (separator <= 0 || separator == value.lastIndex || separator != value.lastIndexOf('.')) return null
+        val cookieUid = runCatching {
+            val payload = Base64.decode(value.substring(0, separator), Base64.URL_SAFE)
+            val data = JSONObject(payload.toString(Charsets.UTF_8))
+            data.optString("aid").takeIf { data.optLong("exp") > System.currentTimeMillis() }
+        }.getOrNull()
+        return lastUid.takeIf { it == cookieUid }
     }
 
-    /** 启动：BYOK 模式零 gate 请求直入聊天；平台模式有 cookie 先校验，无 cookie 直接登录页 */
-    private fun boot() {
-        if (cn.funthrive.gravbit.data.ByokStore.isByok && cn.funthrive.gravbit.data.ByokStore.hasKey) {
-            enterByokMode()
-            return
+    private suspend fun switchChatScope(account: String): Boolean {
+        if (!AppChat.switchAccount(account)) return false
+        withContext(Dispatchers.IO) { SettingsStore.switchScope(account) }
+        ImageUploader.clear()
+        return true
+    }
+
+    private suspend fun stopAccountSync() {
+        if (Sync.canReadAccountHistory) {
+            Sync.pauseAndWait()
+            withContext(Dispatchers.IO) { Sync.reset() }
         }
-        if (!cookies.hasSession()) {
-            resetTo(Screen.Login)
-            return
+    }
+
+    private fun resumeAccountSync() {
+        Sync.onLogin()
+        AppChat.syncImmediately()
+        AppChat.startSyncLoop()
+    }
+
+    private suspend fun clearCurrentCookie(expected: String?): Boolean = withContext(Dispatchers.IO) {
+        synchronized(cookieLock) {
+            val current = cookies.sessionCookie
+            if (current != null && current != expected) return@synchronized false
+            cookies.clear()
+            Http.authCookie = null
+            authPrefs().edit().remove("last_uid").apply()
+            true
         }
-        validate()
     }
 
     /** 侧栏展示名：nickname 优先、缺省邮箱前缀（属主定案：方便核对账户身份） */
-    val displayName: String get() = cn.funthrive.gravbit.net.Api.displayName(me)
+    val displayName: String get() = Api.displayName(me)
 
-    /** GET /api/v1/me：成功进主界面；401/失败清会话回登录页 */
-    fun validate() {
-        scope.launch {
-            when (val r = Api.me()) {
+    private suspend fun validate(cookie: String, allowCached: Boolean) = coroutineScope {
+        val verification = async(Dispatchers.IO) { Api.me(cookie) }
+        val localUid = if (allowCached) withContext(Dispatchers.IO) {
+            cachedAccount(cookie, authPrefs().getString("last_uid", null))
+        } else null
+        val restored = if (localUid != null && cookies.sessionCookie == cookie && switchChatScope(localUid) &&
+            cookies.sessionCookie == cookie) {
+            val verified = if (verification.isCompleted) verification.await() else null
+            val stillMatches = when (verified) {
+                is Api.Result.Ok -> verified.data.id == localUid
+                is Api.Result.Err -> verified.status != 401
+                null -> true
+            }
+            if (stillMatches) {
+                resetTo(Screen.Home)
+                localUid
+            } else null
+        } else null
+
+        val result = verification.await()
+        if (ByokStore.isByok) return@coroutineScope
+        val currentCookie = cookies.sessionCookie
+        if (currentCookie != cookie) {
+            if (currentCookie == null) expire(null)
+            return@coroutineScope
+        }
+        when (result) {
                 is Api.Result.Ok -> {
-                    me = r.data
-                    // R32（#041-①）：切到该账号独立历史/设置（服务器为准）
-                    cn.funthrive.gravbit.chat.AppChat.switchAccount(r.data.id)
-                    cn.funthrive.gravbit.data.SettingsStore.switchScope(r.data.id)
-                    cn.funthrive.gravbit.chat.ImageUploader.clear()
-                    cn.funthrive.gravbit.net.Sync.onLogin()
-                    appContext.getSharedPreferences("gravbit_auth", android.content.Context.MODE_PRIVATE)
-                        .edit().putString("last_uid", r.data.id).apply()
-                    cn.funthrive.gravbit.net.Meta.load(force = true)
-                    cn.funthrive.gravbit.net.Config.load()
-                    cn.funthrive.gravbit.net.AvatarCache.refresh()
-                    resetTo(Screen.Home)
-                    // 登录/会话恢复：立即拉一次（失败 2s 重试一次），不等 30s tick
-                    cn.funthrive.gravbit.chat.AppChat.syncImmediately()
-                    cn.funthrive.gravbit.chat.AppChat.startSyncLoop()
-                }
-                else -> {
-                    // R38（#050-①）：只有 401 才清会话；断网/5xx 保留 cookie 进主页（离线可用）
-                    val unauthorized = (r as? Api.Result.Err)?.status == 401
-                    me = null
-                    if (unauthorized) {
-                        cookies.clear()
-                        syncCookieToHttp()
-                        cn.funthrive.gravbit.net.Sync.reset()
-                        resetTo(Screen.Login)
-                    } else {
-                        val lastUid = appContext.getSharedPreferences("gravbit_auth", android.content.Context.MODE_PRIVATE)
-                            .getString("last_uid", null)
-                        android.util.Log.d("GravbitBoot", "validate offline, keep session lastUid=$lastUid")
-                        if (!lastUid.isNullOrBlank()) {
-                            cn.funthrive.gravbit.chat.AppChat.switchAccount(lastUid)
-                            cn.funthrive.gravbit.data.SettingsStore.switchScope(lastUid)
-                            cn.funthrive.gravbit.net.Sync.onLogin()
-                            cn.funthrive.gravbit.chat.AppChat.syncImmediately()
-                            cn.funthrive.gravbit.chat.AppChat.startSyncLoop()
+                    val uid = result.data.id
+                    if (restored != uid) {
+                        resetTo(Screen.Loading)
+                        stopAccountSync()
+                        if (!switchChatScope(uid) || cookies.sessionCookie != cookie) return@coroutineScope
+                    }
+                    me = result.data
+                    if (restored != uid) resetTo(Screen.Home)
+                    resumeAccountSync()
+                    Meta.load(force = true)
+                    Config.load()
+                    AvatarCache.refresh()
+                    Presence.onVisible()
+                    Notices.refresh(appContext)
+                    BalanceCaps.refresh()
+                    withContext(Dispatchers.IO) {
+                        synchronized(cookieLock) {
+                            if (cookies.sessionCookie == cookie) authPrefs().edit().putString("last_uid", uid).apply()
                         }
-                        resetTo(Screen.Home)
                     }
                 }
-            }
+                is Api.Result.Err -> when {
+                    result.status == 401 -> expire(cookie)
+                    restored != null -> resumeAccountSync()
+                    else -> {
+                        loginNotice = "暂时无法验证会话，请稍后重试"
+                        resetTo(Screen.Login)
+                    }
+                }
         }
+        Unit
     }
 
-    /** 登录成功：持久化 cookie，刷新 me，进主界面 */
-    fun onLoginSuccess() {
-        cn.funthrive.gravbit.net.Meta.load(force = true)
-        cookies.persist()
-        syncCookieToHttp()
+    /** 登录接口已持久化 Cookie，验证当前会话后绑定账号。 */
+    fun onLoginSuccess() = launchAuthTransition {
         loginNotice = null
-        cn.funthrive.gravbit.net.Notices.refresh(appContext)
-        BalanceCaps.refresh()
-        cn.funthrive.gravbit.net.Presence.onVisible()
-        validate()
+        val cookie = cookies.sessionCookie ?: return@launchAuthTransition
+        stopAccountSync()
+        validate(cookie, allowCached = false)
     }
 
     /** 退出：服务端登出 + 清本地 cookie；R32：删除该账号本地历史/设置，登出无残留 */
-    fun logout() {
-        scope.launch {
-            val uid = me?.id ?: cn.funthrive.gravbit.chat.AppChat.accountScope.takeUnless {
-                it == "guest" || it == "byok"
-            }
-            try {
-                Api.logout()
-            } catch (_: Exception) {
-            }
-            if (uid != null) {
-                cn.funthrive.gravbit.chat.AppChat.clearAccount(uid)
-                cn.funthrive.gravbit.data.SettingsStore.clearScope(uid)
-            }
-            cn.funthrive.gravbit.net.Sync.reset()
-            cn.funthrive.gravbit.data.SettingsStore.switchScope("guest")
-            cn.funthrive.gravbit.chat.AppChat.switchAccount("guest")
-            cn.funthrive.gravbit.chat.ImageUploader.clear()
-            me = null
-            cookies.clear()
-            syncCookieToHttp()
-            cn.funthrive.gravbit.net.AvatarCache.clear()
-            resetTo(Screen.Login)
-        }
+    fun logout() = launchAuthTransition {
+        endAccountSession(currentUid(), notifyServer = true)
     }
 
     /** 服务端已确认注销。两处入口共用本地清理，避免再次发送登出请求。 */
-    fun completeAccountDeletion(uid: String?) {
-        scope.launch(Dispatchers.Main.immediate) {
-            val auth = appContext.getSharedPreferences("gravbit_auth", android.content.Context.MODE_PRIVATE)
-            fun currentUid() = me?.id ?: auth.getString("last_uid", null)
-            if (cn.funthrive.gravbit.data.ByokStore.isByok) return@launch
-            val deletingUid = uid ?: currentUid()
-            if (currentUid() != deletingUid) return@launch
-            cn.funthrive.gravbit.net.Sync.pauseAndWait()
-            if (cn.funthrive.gravbit.data.ByokStore.isByok || currentUid() != deletingUid) return@launch
-            cookies.clear()
-            syncCookieToHttp()
-            cn.funthrive.gravbit.net.Sync.reset()
-            if (deletingUid != null) {
-                cn.funthrive.gravbit.chat.AppChat.clearAccount(deletingUid)
-                cn.funthrive.gravbit.data.SettingsStore.clearScope(deletingUid)
-            }
-            auth.edit().remove("last_uid").apply()
-            cn.funthrive.gravbit.chat.AppChat.switchAccount("guest")
-            cn.funthrive.gravbit.data.SettingsStore.switchScope("guest")
-            cn.funthrive.gravbit.chat.ImageUploader.clear()
-            cn.funthrive.gravbit.net.AvatarCache.clear()
-            BalanceCaps.clearForByok()
-            MemberCaps.reset()
-            me = null
-            loginNotice = "账户已注销"
-            resetTo(Screen.Login)
-        }
+    fun completeAccountDeletion(uid: String?) = launchAuthTransition {
+        val deletingUid = uid ?: currentUid()
+        if (ByokStore.isByok || currentUid() != deletingUid) return@launchAuthTransition
+        endAccountSession(deletingUid, notifyServer = false, notice = "账户已注销")
+    }
+
+    private suspend fun endAccountSession(uid: String?, notifyServer: Boolean, notice: String? = null) {
+        accountExit = kotlinx.coroutines.currentCoroutineContext()[Job]
+        val cookie = cookies.sessionCookie
+        resetTo(Screen.Loading)
+        stopAccountSync()
+        if (notifyServer && cookie != null) withContext(Dispatchers.IO) { Api.logout(cookie) }
+        if (!clearCurrentCookie(cookie)) return
+        clearAccount(uid)
+        finishLogout(notice)
     }
 
     /** 会话过期（子页面 401）：清本地凭据回登录页 */
     fun handleAuthExpired() {
-        scope.launch {
-            me = null
-            cookies.clear()
-            syncCookieToHttp()
-            cn.funthrive.gravbit.net.Sync.reset()
-            cn.funthrive.gravbit.chat.AppChat.switchAccount("guest")
-            resetTo(Screen.Login)
+        val cookie = cookies.sessionCookie
+        scope.launch(Dispatchers.Main.immediate) {
+            if (accountExit?.isActive == true) return@launch
+            launchAuthTransition { expire(cookie) }
         }
+    }
+
+    private suspend fun expire(cookie: String?) {
+        if (ByokStore.isByok || cookies.sessionCookie != cookie) return
+        resetTo(Screen.Loading)
+        stopAccountSync()
+        if (clearCurrentCookie(cookie)) finishLogout()
+    }
+
+    private fun currentUid(): String? = me?.id ?: AppChat.accountScope.takeUnless { it == "guest" || it == "byok" }
+
+    private suspend fun clearAccount(uid: String?) {
+        if (uid == null) return
+        AppChat.clearAccount(uid)
+        withContext(Dispatchers.IO) { SettingsStore.clearScope(uid) }
+    }
+
+    private suspend fun finishLogout(notice: String? = null) {
+        me = null
+        AvatarCache.clear()
+        BalanceCaps.clearForByok()
+        MemberCaps.reset()
+        loginNotice = notice
+        if (switchChatScope("guest")) resetTo(Screen.Login)
     }
 }
 
 @Composable
 fun AppRoot() {
-    val shareMessageSelection = remember(Session.me?.id, cn.funthrive.gravbit.data.ByokStore.isByok) {
+    val shareMessageSelection = remember(AppChat.accountScope) {
         mutableStateOf<ShareMessageSelection?>(null)
+    }
+    val incomingShare = IncomingShares.next
+    val canOpenShare = AppChat.accountScope != "guest" && when (Session.screen) {
+        Screen.Loading, Screen.Login, Screen.Register, Screen.ForgotReset, Screen.ByokSetup -> false
+        else -> true
+    }
+    androidx.compose.runtime.LaunchedEffect(incomingShare, canOpenShare) {
+        if (incomingShare != null && canOpenShare && IncomingShares.next === incomingShare) {
+            shareMessageSelection.value = null
+            ShareRequest.clear()
+            AppChat.enterNewChat()
+            Session.resetTo(Screen.Home)
+        }
     }
     // 外层 Surface 吃 colorScheme.background：深浅主题窗口底色始终正确（XML 主题只管窗口形态）
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -306,7 +376,7 @@ fun AppRoot() {
         androidx.compose.animation.AnimatedContent(
             targetState = Session.screen,
             transitionSpec = {
-                if (Session.instantNav) {
+                if (Session.instantNav || initialState == Screen.Loading) {
                     androidx.compose.animation.EnterTransition.None togetherWith
                         androidx.compose.animation.ExitTransition.None
                 } else {
@@ -321,12 +391,13 @@ fun AppRoot() {
         ) { scr ->
             when (scr) {
                 Screen.Loading -> LoadingScreen()
-                Screen.Login -> LoginScreen()
-                Screen.Register -> RegisterScreen()
-                Screen.ForgotReset -> ForgotResetScreen()
+                Screen.Login -> ByokSetupScreen()
+                Screen.Register -> ByokSetupScreen()
+
+            Screen.ForgotReset -> ByokSetupScreen()
                 Screen.Home -> ChatScreen(shareMessageSelection)
-                Screen.Account -> AccountScreen()
-                Screen.Membership -> MembershipScreen()
+                Screen.Account -> SettingsScreen()
+                Screen.Membership -> SettingsScreen()
                 Screen.UsageStats -> UsageStatsScreen()
                 Screen.Privacy -> PrivacyScreen()
                 Screen.Settings -> SettingsScreen()
@@ -377,7 +448,7 @@ fun AppRoot() {
             if (BackStack.handle()) return@BackHandler
             val backScreen = Session.screen
             when (backScreen) {
-                Screen.Home, Screen.Login, Screen.Loading -> activity?.moveTaskToBack(true)
+                Screen.Home, Screen.Login, Screen.Loading, Screen.ByokSetup -> activity?.moveTaskToBack(true)
                 Screen.Account -> Session.navigateBack(Screen.Home)
                 Screen.Membership -> Session.navigateBack(Screen.Account)
                 Screen.UsageStats -> Session.navigateBack(Screen.Account)
@@ -386,7 +457,7 @@ fun AppRoot() {
                 Screen.Search -> Session.navigateBack(Screen.Home)
                 Screen.DataControls -> Session.navigateBack(Screen.Settings)
                 Screen.ImportTutorial -> Session.navigateBack(Screen.DataControls)
-                Screen.Register, Screen.ForgotReset, Screen.ByokSetup -> Session.navigateBack(Screen.Login)
+                Screen.Register, Screen.ForgotReset -> Session.navigateBack(Screen.ByokSetup)
                 is Screen.SharePreview -> {
                     ShareRequest.closeFull(backScreen.requestId)
                     Session.navigateBack(Screen.Home)

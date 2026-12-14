@@ -16,19 +16,35 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,19 +60,23 @@ internal fun ChatTopBar(
     onNew: () -> Unit,
     title: @Composable () -> Unit,
     enabled: Boolean = true,
+    menuLabel: String = "对话记录",
+    showNewAction: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
         title = title,
         navigationIcon = {
             IconButton(onClick = onMenu, enabled = enabled) {
-                Icon(Icons.Filled.Menu, contentDescription = "对话记录")
+                Icon(Icons.Filled.Menu, contentDescription = menuLabel)
             }
         },
         actions = {
             actions()
-            IconButton(onClick = onNew, enabled = enabled) {
-                Icon(Icons.Filled.Add, contentDescription = "新对话")
+            if (showNewAction) {
+                IconButton(onClick = onNew, enabled = enabled) {
+                    Icon(Icons.Filled.Add, contentDescription = "新对话")
+                }
             }
         },
     )
@@ -66,14 +86,26 @@ internal fun ChatTopBar(
 internal fun ChatDrawerPanel(
     width: Dp,
     modifier: Modifier = Modifier,
+    docked: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val panelStyle = if (docked) {
+        Modifier.drawWithContent {
+            drawContent()
+            val thickness = 1.dp.toPx()
+            val edge = if (layoutDirection == LayoutDirection.Ltr) size.width - thickness / 2 else thickness / 2
+            drawLine(dividerColor, Offset(edge, 0f), Offset(edge, size.height), strokeWidth = thickness)
+        }
+    } else {
+        Modifier.padding(vertical = 10.dp)
+    }
     Surface(
-        shape = SafeRoundedShape(22.dp),
+        shape = if (docked) RectangleShape else SafeRoundedShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 3.dp,
-        shadowElevation = 12.dp,
-        modifier = Modifier.padding(vertical = 10.dp).fillMaxHeight().width(width).then(modifier),
+        tonalElevation = if (docked) 0.dp else 3.dp,
+        shadowElevation = if (docked) 0.dp else 12.dp,
+        modifier = panelStyle.fillMaxHeight().width(width).then(modifier),
         content = content,
     )
 }
@@ -128,9 +160,17 @@ internal fun ChatComposerField(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var editingValue by remember { mutableStateOf(TextFieldValue(text)) }
+    val value = if (editingValue.text == text) editingValue else editingValue.copy(text = text, composition = null)
+    SideEffect { if (editingValue != value) editingValue = value }
+    fun updateEditor(updated: TextFieldValue) {
+        val textChanged = editingValue.text != updated.text
+        editingValue = updated
+        if (textChanged) onTextChange(updated.text)
+    }
     TextField(
-        value = text,
-        onValueChange = onTextChange,
+        value = value,
+        onValueChange = ::updateEditor,
         placeholder = {
             Text(placeholder, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f))
         },
@@ -138,6 +178,27 @@ internal fun ChatComposerField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { onSend() }),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).then(modifier)
+            .onPreviewKeyEvent { event ->
+                if ((event.key != Key.Enter && event.key != Key.NumPadEnter) ||
+                    editingValue.composition != null
+                ) {
+                    false
+                } else {
+                    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                        if (event.isShiftPressed) {
+                            val current = editingValue
+                            val selection = current.selection
+                            updateEditor(current.copy(
+                                text = current.text.replaceRange(selection.min, selection.max, "\n"),
+                                selection = TextRange(selection.min + 1),
+                            ))
+                        } else {
+                            onSend()
+                        }
+                    }
+                    true
+                }
+            }
             .onFocusChanged { if (it.isFocused) BlockSelectState.close() },
         maxLines = 5,
         shape = SafeRoundedShape(28.dp),

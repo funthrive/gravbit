@@ -256,10 +256,10 @@ internal fun RichTable(
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
     val headerBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
     val stripe = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.022f)
-    var expanded by rememberSaveable(table.header.joinToString("|"), table.rows.size) {
+    var expanded by rememberSaveable(table.header) {
         mutableStateOf(false)
     }
-    var zoom by rememberSaveable(table.header.joinToString("|"), table.rows.size) {
+    var zoom by rememberSaveable(table.header) {
         mutableStateOf(false)
     }
     val showAll = alwaysExpanded || expanded || table.rows.size <= 30

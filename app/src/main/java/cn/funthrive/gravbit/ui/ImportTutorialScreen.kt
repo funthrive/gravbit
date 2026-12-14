@@ -63,7 +63,7 @@ fun ImportTutorialScreen() {
     var linkText by remember { mutableStateOf("") }
 
     fun finishImport(res: HistoryArchive.ImportResult) {
-        AppChat.reloadSessions()
+        scope.launch { AppChat.reloadSessions() }
         FirstRun.markImportTutorialDone(ctx)
         GravitToast.show(summarize(res))
         busy = false

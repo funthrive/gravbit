@@ -32,7 +32,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -354,8 +353,15 @@ object MarkdownRender {
                 i++
                 continue
             }
-            inlineSpans(raw, base, citeResolver)
-            i++
+            val paragraphStart = i++
+            while (i < lines.size) {
+                val next = lines[i]
+                if (next.isBlank() || codeFenceAtLine(next) != null || HR.matches(next) ||
+                    next.trimStart().startsWith(">") || HEAD.matches(next) || UL.matches(next) || OL.matches(next)
+                ) break
+                i++
+            }
+            inlineSpans(lines.subList(paragraphStart, i).joinToString("\n"), base, citeResolver)
         }
         // 段末引用小数字（citations_delta 落点；正文无 [citation:N] 标记时的兜底形态）
         if (citeLabels.isNotEmpty()) {
@@ -376,27 +382,38 @@ object MarkdownRender {
         color = Color.Transparent,
     )
 
-    /** 行内：引用角标 / 链接文字 / **b** / `code`；未配对原样输出 */
+    /** 行内样式共享同一份解析结果，未配对标记原样输出。 */
     private fun androidx.compose.ui.text.AnnotatedString.Builder.inlineSpans(
         line: String,
         base: TextStyle,
         citeResolver: ((Int) -> String?)?,
     ) {
+        val delimiters = resolveInlineDelimiters(line) { start ->
+            LINK.matchAt(line, start)?.range?.last?.plus(1)
+        }
         var i = 0
         val n = line.length
         while (i < n) {
             val c = line[i]
+            val delimiter = delimiters[i]
+            if (delimiter != null) {
+                repeat(delimiter.closes) { pop() }
+                append(line.substring(i + delimiter.closed, delimiter.end - delimiter.opened))
+                delimiter.opens.asReversed().forEach { pushStyle(it) }
+                i = delimiter.end
+                continue
+            }
             if (c == '[') {
-                val lm = LINK.find(line, i)
-                if (lm != null && lm.range.first == i) {
+                val lm = LINK.matchAt(line, i)
+                if (lm != null) {
                     // demo disableLink 同口径：链接只保留文字；先于 citation 识别，避免裸链接不解析。
                     inlineSpans(lm.groupValues[1], base, citeResolver)
                     i = lm.range.last + 1
                     continue
                 }
                 if (citeResolver != null) {
-                    val m = CITE.find(line, i)
-                    if (m != null && m.range.first == i) {
+                    val m = CITE.matchAt(line, i)
+                    if (m != null) {
                         val explicit = m.groupValues[1].isNotEmpty()
                         val idx = m.groupValues[2].toIntOrNull() ?: 0
                         val label = citeResolver(idx)
@@ -413,36 +430,8 @@ object MarkdownRender {
                     }
                 }
             }
-            if (c == '~' && i + 1 < n && line[i + 1] == '~') {
-                val close = line.indexOf("~~", i + 2)
-                if (close > i + 2) {
-                    withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) {
-                        append(line.substring(i + 2, close))
-                    }
-                    i = close + 2
-                    continue
-                }
-            }
-            if (c == '*' && (i + 1 >= n || line[i + 1] != '*')) {
-                val close = line.indexOf('*', i + 1)
-                if (close > i + 1) {
-                    withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) {
-                        append(line.substring(i + 1, close))
-                    }
-                    i = close + 1
-                    continue
-                }
-            }
-            if (c == '*' && i + 1 < n && line[i + 1] == '*') {
-                val close = line.indexOf("**", i + 2)
-                if (close > i + 2) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(line.substring(i + 2, close)) }
-                    i = close + 2
-                    continue
-                }
-            }
-            if (c == '\\' && line.getOrNull(i + 1) == '`') {
-                append('`')
+            if (c == '\\' && isMarkdownEscape(line.getOrNull(i + 1))) {
+                append(line[i + 1])
                 i += 2
                 continue
             }

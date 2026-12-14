@@ -167,37 +167,7 @@ fun SettingsScreen() {
 
             GroupLabel("关于")
             SettingsCard {
-                SettingRow("检查更新", value = versionText, icon = { IconLine.IcInfo() }) {
-                    // R30（令 #033）：手动检查=深色 toast 反馈（三态可辨），与自动朗读同款
-                    if (Updater.checking) {
-                        GravitToast.show("正在检查…")
-                        return@SettingRow
-                    }
-                    GravitToast.show("正在检查更新…")
-                    Updater.check(ctx, silent = false) { outcome ->
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            when (outcome) {
-                                Updater.CheckOutcome.UPDATE -> {
-                                    GravitToast.show("发现新版本 ${Updater.remoteVersionName}")
-                                    // 先让 toast 可见，再进账户页弹现有更新对话框
-                                    android.os.Handler(android.os.Looper.getMainLooper())
-                                        .postDelayed({ Session.navigate(Screen.Account) }, 650)
-                                }
-                                Updater.CheckOutcome.LATEST -> GravitToast.show("已是最新版本")
-                                Updater.CheckOutcome.FAILED -> GravitToast.show("检查失败，请稍后再试")
-                                Updater.CheckOutcome.BUSY -> GravitToast.show("正在检查…")
-                                Updater.CheckOutcome.SKIPPED -> GravitToast.show("自带 Key 模式不检查更新")
-                            }
-                        }
-                    }
-                }
-                SettingRow("服务状态", icon = { IconLine.IcGlobe() }) { showStatusSheet = true }
-                SettingRow("服务协议", icon = { IconLine.IcDoc() }) {
-                    try {
-                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://chatbot.gravbit.invalid/terms")))
-                    } catch (_: Exception) {
-                    }
-                }
+                SettingRow("本地版本", value = versionText, icon = { IconLine.IcInfo() })
                 SettingRow("隐私政策", icon = { IconLine.IcDoc() }) { Session.navigate(Screen.Privacy) }
                 // #231（属主口径）：key 相关两行仅 BYOK 模式显示，平台账号模式隐藏
                 if (byok) {
@@ -334,7 +304,7 @@ fun SettingsScreen() {
             AlertDialog(
                 onDismissRequest = { confirmLogout = false },
                 title = { Text(if (byok) "退出自带 Key" else "退出登录") },
-                text = { Text(if (byok) "将清除本机保存的 API Key 并返回登录页，对话历史保留在本机。" else "退出后需要重新登录。") },
+                text = { Text(if (byok) "将清除本机保存的 API Key 并返回密钥设置。" else "退出后需要重新登录。") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmLogout = false

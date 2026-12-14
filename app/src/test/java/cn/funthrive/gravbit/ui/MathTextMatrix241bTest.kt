@@ -128,6 +128,7 @@ ${'$'}${'$'}""")
     fun `unicode fallback handles frac single char args`() {
         assertEquals("1/2", MathText.texToUnicode("""\frac12"""))
         assertTrue(MathText.texToUnicode("""\frac12\int_1^3 u^3du""").contains("1/2"))
-        assertTrue(MathText.texToUnicode("""\frac{u^4}{4}""").contains("u^4/4"))
+        assertEquals("u⁴/4", MathText.texToUnicode("""\frac{u^4}{4}"""))
+        assertEquals("z₁₆=16²", MathText.texToUnicode("""z_{16}=16^2"""))
     }
 }

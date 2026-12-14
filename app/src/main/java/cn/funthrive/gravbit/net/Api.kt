@@ -189,8 +189,8 @@ object Api {
     }
 
     /** GET /api/v1/me：会话校验。401 → Err(401)（调用方据此回登录页） */
-    fun me(): Result<Me> {
-        val resp = Http.requestJson("/api/v1/me")
+    fun me(sessionCookie: String? = null): Result<Me> {
+        val resp = Http.request("/api/v1/me", sessionCookie = sessionCookie)
         if (resp.status == 401) return Result.Err(401, "UNAUTHORIZED", "未登录")
         if (resp.status != 200) {
             val (code, msg) = Http.errorBody(resp)
@@ -235,8 +235,11 @@ object Api {
     }
 
     /** POST /api/v1/auth/logout：清服务端会话并下发清 Cookie */
-    fun logout(): Result<Unit> {
-        val resp = Http.requestJson("/api/v1/auth/logout", "POST", "{}")
+    fun logout(sessionCookie: String? = null): Result<Unit> {
+        val resp = Http.request(
+            "/api/v1/auth/logout", "POST", bodyBytes = "{}".toByteArray(Charsets.UTF_8),
+            contentType = "application/json; charset=utf-8", sessionCookie = sessionCookie,
+        )
         return if (resp.status == 200) Result.Ok(Unit)
         else Result.Err(resp.status, "UNKNOWN", "HTTP ${resp.status}")
     }

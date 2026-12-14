@@ -213,6 +213,7 @@ object Archive {
                                     .put("snippet", r.snippet)
                                     .put("published_at", r.publishedAt ?: JSONObject.NULL)
                                     .put("site_name", r.siteName ?: JSONObject.NULL)
+                                    .put("site_icon", r.siteIcon)
                             )
                         }
                         fo.put("results", rs)
@@ -385,6 +386,7 @@ object Archive {
                                         snippet = ro.optString("snippet"),
                                         publishedAt = if (ro.isNull("published_at")) null else ro.optString("published_at"),
                                         siteName = if (ro.isNull("site_name")) null else ro.optString("site_name"),
+                                        siteIcon = ro.opt("site_icon") as? String,
                                     )
                                 )
                             }
@@ -436,7 +438,7 @@ object Archive {
                         this.latestReminder = latestReminder
                         if (localState && role == Role.ASSISTANT) {
                             stopRequested = mo.optBoolean("stop_requested")
-                            if (status == MsgStatus.WIP) {
+                            if (status == MsgStatus.WIP || (status == MsgStatus.INCOMPLETE && stopRequested)) {
                                 pendingRequestId = mo.optString("pending_request_id")
                                     .takeIf { requestId -> requestId.matches(Regex("[a-f0-9-]{36}")) }
                             }

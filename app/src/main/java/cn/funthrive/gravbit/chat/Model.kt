@@ -18,6 +18,7 @@ data class SearchResult(
     val snippet: String,
     val publishedAt: String?,
     val siteName: String?,
+    val siteIcon: String? = null,
 )
 
 data class ReadLinkResult(
@@ -94,10 +95,15 @@ sealed class Fragment {
         val content: String,
         val citations: List<Citation> = emptyList(),
         val citePositions: List<Int> = emptyList(),
+        internal val appendStream: Any? = null,
     ) : Fragment()
 
     /** 思考过程（灰字展示） */
-    data class Think(val content: String, val elapsedSecs: Int? = null) : Fragment()
+    data class Think(
+        val content: String,
+        val elapsedSecs: Int? = null,
+        internal val appendStream: Any? = null,
+    ) : Fragment()
 
     /** 服务端模板提示（过载/过滤等），不进上下文 */
     data class TemplateResponse(val content: String) : Fragment()
@@ -147,12 +153,18 @@ data class ChatMessage(
     val searchEnabled: Boolean,
     var accumulatedTokenUsage: Long,
     val insertedAt: String,
-    val fragments: MutableList<Fragment>,
+    @Volatile var fragments: MutableList<Fragment>,
 ) {
     /** R6-2 流式修订计数：LazyColumn keyed item 的参数引用恒等时不重组，
      *  流式 delta 原位发布后须 bump 本计数并让 MessageRow 读取，内容才逐帧刷新。
      *  体属性=不进 data class equals/hashCopy，零结构副作用。 */
     val rev: androidx.compose.runtime.MutableIntState = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Replace the stream's complete frame before notifying readers of the new revision. */
+    internal fun publishFragments(frame: List<Fragment>) {
+        fragments = CopyOnWriteArrayList(frame)
+        rev.intValue += 1
+    }
 
     /** R9-4 编辑历史（user 消息上挂；升序旧→新；当前版本=消息本体） */
     var variants: MutableList<QaVariant> = mutableListOf()

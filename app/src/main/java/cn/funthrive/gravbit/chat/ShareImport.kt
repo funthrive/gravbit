@@ -486,6 +486,7 @@ object ShareImport {
                 snippet = snippet,
                 publishedAt = result.opt("published_at")?.takeIf { it != JSONObject.NULL }?.let { isoValue(it) },
                 siteName = result.nullableString("site_name"),
+                siteIcon = result.opt("site_icon") as? String,
             ))
         }
         return Fragment.ToolSearch(queries, results, status, fragment.long("stage_id")?.toString())

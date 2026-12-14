@@ -189,6 +189,7 @@ object HistoryArchive {
                                 JSONObject().put("url", r.url).put("title", r.title)
                                     .put("snippet", r.snippet).put("site_name", r.siteName ?: JSONObject.NULL)
                                     .put("published_at", r.publishedAt ?: JSONObject.NULL)
+                                    .put("site_icon", r.siteIcon)
                             )
                         }
                         frags.put(

@@ -70,6 +70,8 @@ object Http {
         extraHeaders: Map<String, String> = emptyMap(),
         sessionCookie: String? = null,
     ): Resp {
+        // This standalone client has no hosted account or service gateway.
+        if (URL(BASE).host.endsWith(".invalid")) return Resp(0, ByteArray(0), null)
         if (sessionCookie != null && (sessionCookie.isBlank() || authCookie != sessionCookie)) {
             return Resp(401, ByteArray(0), null)
         }
@@ -110,11 +112,13 @@ object Http {
         method: String = "GET",
         json: String? = null,
         readTimeoutMs: Int = 15_000,
+        sessionCookie: String? = null,
     ): Resp = request(
         path, method,
         bodyBytes = json?.toByteArray(Charsets.UTF_8),
         contentType = "application/json; charset=utf-8",
         readTimeoutMs = readTimeoutMs,
+        sessionCookie = sessionCookie,
     )
 
     /** 表单 POST（注册过渡端点）：不跟随重定向，成功时由 302 判定 */

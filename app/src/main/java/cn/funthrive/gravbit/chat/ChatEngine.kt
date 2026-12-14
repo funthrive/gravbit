@@ -1,11 +1,16 @@
 package cn.funthrive.gravbit.chat
 
+import android.os.SystemClock
+import cn.funthrive.gravbit.BuildConfig
 import cn.funthrive.gravbit.data.ByokStore
 import cn.funthrive.gravbit.net.Http
 import cn.funthrive.gravbit.net.SseDecoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +28,8 @@ import kotlin.coroutines.coroutineContext
  */
 object ChatEngine {
 
+    internal const val EMPTY_REPLY_MESSAGE = "未收到回答，请点「重新生成」"
+
     /** 品牌定案（统括裁决 2026-11-20）：模型自称 Gravbit，不出现 DeepSeek 字样 */
     const val SYSTEM_PROMPT = "你是 Gravbit 助手，由 Gravbit 提供服务。"
 
@@ -30,9 +37,6 @@ object ChatEngine {
     const val MODEL_STANDARD = "DeepSeek-V4-Flash"
     const val MODEL_FLAGSHIP = "DeepSeek-V4-Pro"
 
-
-
-    /** 构造成对轮次 + 本轮提问的 messages 数组（失败/无回答轮次不进上下文） */
     /** user 参数：有就绪附件=image 块（detail high 吃满定案）+文本；无附件=纯文本 */
     private fun userParam(question: String, images: List<AttImage>, includeLocalOnly: Boolean = true): JSONObject {
         val ready = images.filter {
@@ -92,8 +96,16 @@ object ChatEngine {
         return "$date,$week,,Web,中文"
     }
 
-    /** assistant 历史块：文本（相邻拼接/被非文本隔开加空行）+ read_link 工具块（保留 signature） */
-    private fun assistantParam(a: ChatMessage): JSONObject {
+    private const val DSML_MARKER = "[|｜]\\s*DSML\\s*[|｜]\\s*"
+    private const val DSML_TAG = "calls|tool_calls|function_calls|invoke|parameter"
+    private val dsmlBlock = Regex("""(?is)<\s*$DSML_MARKER($DSML_TAG)\b[^>]*>.*?(?:<\s*/\s*$DSML_MARKER\1\s*>|\z)""")
+    private val dsmlTag = Regex("""(?i)<\s*/?\s*$DSML_MARKER(?:$DSML_TAG)\b[^>]*(?:>|\z)""")
+
+    // Older replies may contain leaked tool protocol. Strip it only from outgoing assistant text.
+    private fun assistantHistoryText(text: String): String = dsmlTag.replace(dsmlBlock.replace(text, ""), "")
+
+    /** 非空正文（相邻拼接）+ read_link 工具块（保留 signature） */
+    private fun assistantParam(a: ChatMessage): JSONObject? {
         val content = JSONArray()
         var text: JSONObject? = null
         for (f in a.fragments) {
@@ -119,11 +131,18 @@ object ChatEngine {
             }
         }
         val filtered = JSONArray()
+        var hasText = false
         for (i in 0 until content.length()) {
             val o = content.optJSONObject(i) ?: continue
-            if (o.optString("type") == "text" && o.optString("text").isBlank()) continue
+            if (o.optString("type") == "text") {
+                val cleaned = assistantHistoryText(o.optString("text"))
+                if (cleaned.isBlank()) continue
+                o.put("text", cleaned)
+                hasText = true
+            }
             filtered.put(o)
         }
+        if (!hasText) return null
         return JSONObject().put("role", "assistant").put("content", filtered)
     }
 
@@ -143,8 +162,9 @@ object ChatEngine {
     // 仅 deepseek-flash 支持）——这些模型不发提醒块
     private val NO_REMINDER_MODELS = setOf("DeepSeek-V4-Pro")
 
-    private fun buildMessages(
+    internal fun buildMessages(
         session: ChatSession,
+        currentUserId: Long,
         question: String,
         images: List<AttImage>,
         prefix: String?,
@@ -153,40 +173,45 @@ object ChatEngine {
         val allowReminder = model !in NO_REMINDER_MODELS
         val arr = JSONArray()
         var previousReminder: String? = null
-        var i = 0
-        val msgs = session.messages
-        while (i + 1 < msgs.size) {
-            val u = msgs[i]
-            val a = msgs[i + 1]
-            val usable = a.role == Role.ASSISTANT &&
-                (a.status == MsgStatus.FINISHED || a.status == MsgStatus.INCOMPLETE) &&
-                Archive.replyText(a).isNotBlank()
-            val uImgs = u.fragments.filterIsInstance<Fragment.Request>().firstOrNull()?.images ?: emptyList()
-            val hasUserContent = Archive.questionText(u).isNotBlank() ||
-                uImgs.any { it.state == "ready" && (it.noOriginal || it.fileIds.isNotEmpty() || !it.fileId.isNullOrBlank()) }
-            if (u.role == Role.USER && usable && hasUserContent) {
-                val rem = a.latestReminder
-                if (allowReminder && !rem.isNullOrBlank() && rem != previousReminder) {
-                    arr.put(JSONObject().put("role", "latest_reminder").put("content", rem))
-                    previousReminder = rem
-                }
-                arr.put(userParam(Archive.questionText(u), uImgs, includeLocalOnly = false))
-                arr.put(assistantParam(a))
-                i += 2
-            } else {
-                i++
+        val msgs = session.messages.toTypedArray()
+        for ((index, user) in msgs.withIndex()) {
+            // The current question is appended separately with the current attachment options.
+            if (user.id == currentUserId) break
+            if (user.role != Role.USER) continue
+            val reply = msgs.getOrNull(index + 1)?.takeIf { it.role == Role.ASSISTANT }
+            // Keep refused turns out of the context so a follow-up does not resubmit the refused text.
+            if (reply?.status == MsgStatus.CONTENT_FILTER) continue
+            val request = user.fragments.firstNotNullOfOrNull { it as? Fragment.Request } ?: continue
+            val userMessage = userParam(request.content, request.images, includeLocalOnly = false)
+            val userContent = userMessage.get("content")
+            if (userContent is String && userContent.isBlank()) continue
+
+            val assistant = reply?.takeIf {
+                it.status == MsgStatus.FINISHED || it.status == MsgStatus.INCOMPLETE
             }
+            val assistantMessage = assistant?.let(::assistantParam)
+            val rem = assistant?.latestReminder
+            if (allowReminder && assistantMessage != null && !rem.isNullOrBlank() && rem != previousReminder) {
+                arr.put(JSONObject().put("role", "latest_reminder").put("content", rem))
+                previousReminder = rem
+            }
+            arr.put(userMessage)
+            if (assistantMessage != null) arr.put(assistantMessage)
         }
         val rem = latestReminder()
         if (allowReminder && rem != previousReminder) {
             arr.put(JSONObject().put("role", "latest_reminder").put("content", rem))
         }
         arr.put(userParam(question, images))
-        if (!prefix.isNullOrBlank()) {
+        val cleanPrefix = prefix?.let {
+            val cleaned = assistantHistoryText(it)
+            if (cleaned == it) cleaned else cleaned.trimEnd()
+        }
+        if (!cleanPrefix.isNullOrBlank()) {
             arr.put(
                 JSONObject().put("role", "assistant").put(
                     "content",
-                    JSONArray().put(JSONObject().put("type", "text").put("text", prefix)),
+                    JSONArray().put(JSONObject().put("type", "text").put("text", cleanPrefix)),
                 ),
             )
         }
@@ -197,6 +222,7 @@ object ChatEngine {
 
     private fun buildBody(
         session: ChatSession,
+        currentUserId: Long,
         question: String,
         model: String,
         thinking: Boolean,
@@ -212,7 +238,7 @@ object ChatEngine {
         if (search) {
             tools.put(JSONObject().put("type", "deepseek_web_search").put("name", "deepseek_web_search"))
         }
-        val msgs = buildMessages(session, question, images, prefix, model)
+        val msgs = buildMessages(session, currentUserId, question, images, prefix, model)
         // R44 自证：只记角色/块类型，不记正文（避免日志泄漏）
         runCatching {
             val roles = ArrayList<String>()
@@ -253,7 +279,9 @@ object ChatEngine {
 
     class Callbacks(
         /** 本地请求记录必须先于网络请求完成。 */
-        val onStart: () -> Boolean,
+        val onStart: (record: () -> Unit) -> Boolean,
+        val beforeRequest: suspend () -> Boolean,
+        val onConnection: (java.net.HttpURLConnection) -> Boolean,
         /** 每次内容变化（UI 刷新/落盘节流由调用方决定） */
         val onUpdate: () -> Unit,
         /** 流正常结束（含 stop_reason），assistant 消息已写回 session */
@@ -267,7 +295,7 @@ object ChatEngine {
      * 发送一轮对话：追加 user 消息 + 流式 assistant 消息（WIP→收尾），全程在回调线程外改写。
      * 返回管理用 Job（cancel 即停止，保留已收文本为 INCOMPLETE）。
      */
-    fun send(
+    internal fun send(
         scope: CoroutineScope,
         session: ChatSession,
         question: String,
@@ -281,8 +309,12 @@ object ChatEngine {
         cookie: String?,
         requestId: String?,
         cb: Callbacks,
+        preview: DebugSsePreview? = null,
     ) = scope.launch(start = CoroutineStart.LAZY) {
-        streamOnce(session, question, model, thinking, search, images, appendUser, prefix, byok, cookie, requestId, 0, cb)
+        streamOnce(
+            session, question, model, thinking, search, images, appendUser, prefix, byok, cookie, requestId, 0, cb,
+            if (BuildConfig.DEBUG) preview else null,
+        )
     }
 
     private suspend fun streamOnce(
@@ -299,6 +331,7 @@ object ChatEngine {
         requestId: String?,
         retryCount: Int,
         cb: Callbacks,
+        preview: DebugSsePreview? = null,
     ): Boolean? = withContext(Dispatchers.IO) {
         val now = Archive.nowIso()
         val isFirstRound = session.messages.none { it.role == Role.ASSISTANT && Archive.replyText(it).isNotBlank() }
@@ -314,7 +347,7 @@ object ChatEngine {
                 accumulatedTokenUsage = 0L,
                 insertedAt = now,
                 fragments = java.util.concurrent.CopyOnWriteArrayList(listOf(Fragment.Request(question, images.toMutableList()))),
-            ).also { session.messages.add(it) }
+            )
         } else {
             session.messages.lastOrNull { it.role == Role.USER } ?: run {
                 cb.onError(0, "MISSING_QUESTION", "未找到要发送的提问", null)
@@ -322,7 +355,7 @@ object ChatEngine {
             }
         }
         val assistant = ChatMessage(
-            id = session.nextMessageId(),
+            id = if (appendUser) userMsg.id + 1 else session.nextMessageId(),
             parentId = userMsg.id,
             role = Role.ASSISTANT,
             status = MsgStatus.WIP,
@@ -334,81 +367,159 @@ object ChatEngine {
         )
         assistant.latestReminder = latestReminder()
         assistant.pendingRequestId = requestId
-        session.messages.add(assistant)
-        session.currentMessageId = assistant.id
-        if (appendUser && session.title.isNullOrBlank()) session.title = question.take(24)
-        session.updatedAt = now
-        if (!cb.onStart()) {
+        val recorded = cb.onStart {
+            if (appendUser) session.messages.add(userMsg)
+            session.messages.add(assistant)
+            session.currentMessageId = assistant.id
+            if (appendUser && session.title.isNullOrBlank()) session.title = question.take(24)
+            session.updatedAt = now
+        }
+        if (!recorded) {
             assistant.pendingRequestId = null
             assistant.status = MsgStatus.FAILED
             cb.onError(0, "LOCAL_SAVE", "会话保存失败，请重试", null)
             return@withContext false
         }
 
-        // #137 A11：流式状态提前声明，catch 里也能冲刷缓冲（try 内局部函数在 catch 不可见）。
-        var currentResponse: Fragment.Response? = null
-        var currentThink: Fragment.Think? = null
-        var respFragIdx = -1
-        var thinkFragIdx = -1
-        var thinkStartAt = 0L
-        val respBuf = StringBuilder()
-        val thinkBuf = StringBuilder()
+        // Keep protocol mutations private until a complete frame can be published.
+        val streamScope = CoroutineScope(coroutineContext)
+        val frameLock = Any()
+        val fragments = ArrayList<Fragment>()
+        var activeIndex = -1
+        var thinkStartedAt = 0L
+        val activeText = StringBuilder()
         val frameCadence = StreamFrameCadence()
-        var visibleTextPublished = false
+        var frameDirty = false
+        var frameUrgent = false
+        var activeThinking = false
+        var lastVisibleThinking: Boolean? = null
+        var scheduledFrame: Job? = null
+        var scheduledFrameAt = Long.MIN_VALUE
 
-        fun publishDelta(text: String): Boolean {
-            val now = android.os.SystemClock.elapsedRealtime()
-            val hasVisibleText = frameCadence.addText(text)
-            if (frameCadence.deadline(now, urgent = hasVisibleText && !visibleTextPublished) > now) return false
-            visibleTextPublished = visibleTextPublished || hasVisibleText
-            frameCadence.published(now)
-            currentResponse?.let { r ->
-                if (respBuf.length != r.content.length) {
-                    val next = r.copy(content = respBuf.toString())
-                    currentResponse = next
-                    if (respFragIdx in assistant.fragments.indices) assistant.fragments[respFragIdx] = next
-                }
-            }
-            currentThink?.let { t ->
-                if (thinkBuf.length != t.content.length) {
-                    val next = t.copy(content = thinkBuf.toString())
-                    currentThink = next
-                    if (thinkFragIdx in assistant.fragments.indices) assistant.fragments[thinkFragIdx] = next
-                }
-            }
-            assistant.rev.intValue += 1
-            return true
+        fun addFragment(fragment: Fragment) {
+            fragments.add(fragment)
+            frameDirty = true
         }
 
-        fun finalizeBlocks() {
-            // 先冲刷增量缓冲，block stop 时最后一小段不能丢。
-            currentResponse = currentResponse?.copy(content = respBuf.toString())
-            currentThink = currentThink?.copy(content = thinkBuf.toString())
-            currentResponse?.let { r ->
-                if (respFragIdx in assistant.fragments.indices) assistant.fragments[respFragIdx] = r
-                else assistant.fragments.add(r)
+        fun appendText(text: String) {
+            if (text.isEmpty()) return
+            activeText.append(text)
+            frameDirty = true
+            if (frameCadence.addText(text) && lastVisibleThinking != activeThinking) {
+                lastVisibleThinking = activeThinking
+                frameUrgent = true
             }
-            currentResponse = null
-            respFragIdx = -1
-            assistant.rev.intValue += 1
-            currentThink?.let { t ->
-                val fin = t.copy(elapsedSecs = ((System.currentTimeMillis() - thinkStartAt) / 1000).toInt().coerceAtLeast(1))
-                if (thinkFragIdx in assistant.fragments.indices) assistant.fragments[thinkFragIdx] = fin
-                else assistant.fragments.add(fin)
+        }
+
+        fun materializeActive(finished: Boolean = false) {
+            when (val fragment = fragments.getOrNull(activeIndex)) {
+                is Fragment.Response -> {
+                    if (fragment.content.length != activeText.length) {
+                        fragments[activeIndex] = fragment.copy(content = activeText.toString())
+                    }
+                }
+                is Fragment.Think -> {
+                    if (finished || fragment.content.length != activeText.length) {
+                        val seconds = if (finished) {
+                            ((SystemClock.elapsedRealtime() - thinkStartedAt) / 1000).toInt().coerceAtLeast(1)
+                        } else null
+                        fragments[activeIndex] = fragment.copy(content = activeText.toString(), elapsedSecs = seconds)
+                        frameDirty = true
+                        if (finished) frameUrgent = true
+                    }
+                }
+                else -> Unit
             }
-            currentThink = null
-            thinkFragIdx = -1
-            assistant.rev.intValue += 1
+        }
+
+        fun finalizeBlock() {
+            materializeActive(finished = true)
+            activeIndex = -1
+        }
+
+        fun beginTextBlock(fragment: Fragment, initialText: String) {
+            finalizeBlock()
+            activeIndex = fragments.size
+            activeText.clear()
+            activeThinking = fragment is Fragment.Think
+            if (activeThinking && lastVisibleThinking != true) frameUrgent = true
+            addFragment(fragment)
+            appendText(initialText)
+        }
+
+        fun publishFrame(force: Boolean = false) {
+            if (!frameDirty && !force) return
+            materializeActive()
+            assistant.publishFragments(fragments)
+            frameDirty = false
+            frameUrgent = false
+            frameCadence.published(SystemClock.elapsedRealtime())
+            cb.onUpdate()
+        }
+
+        fun cancelScheduledFrame() {
+            scheduledFrame?.cancel()
+            scheduledFrame = null
+        }
+
+        fun requestFrame() {
+            if (!frameDirty) return
+            val now = SystemClock.elapsedRealtime()
+            val deadline = frameCadence.deadline(now, frameUrgent)
+            if (deadline <= now) {
+                cancelScheduledFrame()
+                publishFrame()
+                return
+            }
+            if (scheduledFrame != null && scheduledFrameAt == deadline) return
+            cancelScheduledFrame()
+            scheduledFrameAt = deadline
+            scheduledFrame = streamScope.launch {
+                delay(deadline - SystemClock.elapsedRealtime())
+                synchronized(frameLock) {
+                    if (scheduledFrame !== coroutineContext[Job] || !isActive) return@synchronized
+                    scheduledFrame = null
+                    publishFrame()
+                }
+            }
+        }
+
+        fun stopFrames() {
+            cancelScheduledFrame()
+            finalizeBlock()
+        }
+
+        fun finishCancelledStream(): Unit = synchronized(frameLock) {
+            stopFrames()
+            if (requestId == null) {
+                fragments.removeAll { it is Fragment.Think && it.content.isBlank() }
+                if (assistant.status == MsgStatus.WIP) assistant.status = MsgStatus.INCOMPLETE
+                if (fragments.isEmpty()) session.messages.remove(assistant)
+                session.updatedAt = Archive.nowIso()
+                publishFrame(force = true)
+            } else if (session.messages.any { it === assistant }) {
+                publishFrame()
+            }
         }
 
         var conn: java.net.HttpURLConnection? = null
         try {
+            if (!cb.beforeRequest()) {
+                val message = "上一条回答尚未停止，请重试"
+                assistant.pendingRequestId = null
+                assistant.status = MsgStatus.FAILED
+                assistant.fragments.add(Fragment.TemplateResponse(message))
+                session.updatedAt = Archive.nowIso()
+                cb.onUpdate()
+                cb.onError(0, "STOP_PENDING", message, null)
+                return@withContext false
+            }
             coroutineContext.ensureActive()
-            val built = buildBody(session, question, model, thinking, search, isFirstRound, byok, images, prefix)
+            val built = buildBody(session, userMsg.id, question, model, thinking, search, isFirstRound, byok, images, prefix)
             val body = built.json
             val url = if (byok) ByokStore.chatPath() else Http.BASE + "/anthropic/v1/messages"
-            val c = java.net.URL(url).openConnection()
-                as java.net.HttpURLConnection
+            val c = preview?.openConnection()
+                ?: java.net.URL(url).openConnection() as java.net.HttpURLConnection
             conn = c
             c.connectTimeout = 10_000
             // #137 F3：60s 无字节即判上游停滞，不再等 10 分钟；已收内容按 INCOMPLETE 收尾。
@@ -439,11 +550,14 @@ object ChatEngine {
                 c.setRequestProperty("X-Gravbit-Continue-On-Disconnect", "1")
             }
             c.doOutput = true
+            if (!cb.onConnection(c)) return@withContext false
+            coroutineContext.ensureActive()
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val t0 = System.currentTimeMillis()
             var firstTokenAt = 0L
 
             val status = c.responseCode
+            coroutineContext.ensureActive()
             if (status == 409) {
                 val msg = c.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
                 android.util.Log.d("GravbitSync", "chat 409 conflict body=${msg.take(200)}")
@@ -532,7 +646,7 @@ object ChatEngine {
                 android.util.Log.d("GravbitSync", "chat version=$v")
             }
 
-            // SSE 流式归并（currentResponse/currentThink 与 finalizeBlocks 已在 try 外声明）
+            // Drain each decoded network chunk before allowing its next frame to publish.
             val decoder = SseDecoder()
             var pendingSearchQueries: List<String>? = null
             var pendingStageId: String? = null  // v1.1 §8：TOOL_SEARCH stage_id 可选保真
@@ -547,248 +661,245 @@ object ChatEngine {
             c.inputStream.buffered().use { input ->
                 val reader = input.reader(Charsets.UTF_8)
                 val buf = CharArray(4096)
-                loop@ while (true) {
+                while (true) {
                     coroutineContext.ensureActive()
                     val n = reader.read(buf)
                     if (n < 0) break
                     // R6-2 取证埋点：网络块到达节奏（logcat -s GravbitStream）
                     android.util.Log.d("GravbitStream", "chunk t=${System.currentTimeMillis() - t0}ms bytes=$n")
-                    for (ev in decoder.push(String(buf, 0, n))) {
-                        coroutineContext.ensureActive()
-                        val data = ev.data
-                        val obj: JSONObject? = try {
-                            JSONObject(data)
-                        } catch (_: Exception) {
-                            null
-                        }
-                        // 错误帧：无名 data 只含 error 对象；notice 可随 error 下发
-                        if (obj?.has("error") == true && obj.optJSONObject("error") != null) {
-                            val errObj = obj.optJSONObject("error")
-                            val msg = errObj?.optString("message", "生成失败") ?: "生成失败"
-                            val notice = errorNoticeOf(errObj)
-                            finalizeBlocks()
-                            assistant.pendingRequestId = null
-                            assistant.status = MsgStatus.FAILED
-                            assistant.fragments.add(Fragment.TemplateResponse(msg))
-                            session.updatedAt = Archive.nowIso()
-                            cb.onUpdate()
-                            cb.onError(500, "STREAM_ERROR", msg, notice)
-                            return@withContext false
-                        }
-                        if (ev.event == "message_stop" || obj?.optString("type") == "message_stop" || data == "[DONE]") {
-                            receivedStop = true
-                            break@loop
-                        }
-                        when (ev.event.ifBlank { "message" }) {
-                            "ping" -> {}
-                            else -> {
-                                val type = obj?.optString("type") ?: ""
-                                when (type) {
-                                    "message_start" -> {
-                                        val u = obj?.optJSONObject("message")?.optJSONObject("usage")
-                                        if (u != null) inputTokens = u.optLong("input_tokens", 0L)
-                                    }
-                                    "content_block_start" -> {
-                                        val block = obj?.optJSONObject("content_block") ?: continue@loop
-                                        when (block.optString("type")) {
-                                            "text" -> {
-                                                finalizeBlocks()
-                                                respBuf.setLength(0)
-                                                respBuf.append(block.optString("text", ""))
-                                                currentResponse = Fragment.Response(respBuf.toString())
-                                                respFragIdx = assistant.fragments.size
-                                                assistant.fragments.add(currentResponse!!)
-                                            }
-                                            "thinking" -> {
-                                                finalizeBlocks()
-                                                thinkStartAt = System.currentTimeMillis()
-                                                thinkBuf.setLength(0)
-                                                thinkBuf.append(block.optString("thinking", ""))
-                                                currentThink = Fragment.Think(thinkBuf.toString())
-                                                thinkFragIdx = assistant.fragments.size
-                                                assistant.fragments.add(currentThink!!)
-                                            }
-                                            "server_tool_use" -> {
-                                                finalizeBlocks()
-                                                val input = block.optJSONObject("input")
-                                                val name = block.optString("name")
-                                                if (name == "deepseek_web_search") {
-                                                    val qs = ArrayList<String>()
-                                                    input?.optString("query")?.takeIf { it.isNotBlank() }?.let { qs.add(it) }
-                                                    val qa = input?.optJSONArray("queries")
-                                                    if (qa != null) for (k in 0 until qa.length()) {
-                                                        val q = qa.optString(k)
-                                                        if (q.isNotBlank()) qs.add(q)
+                    val events = decoder.push(String(buf, 0, n))
+                    if (events.isEmpty()) continue
+                    synchronized(frameLock) {
+                        for (ev in events) {
+                            coroutineContext.ensureActive()
+                            val data = ev.data
+                            val obj: JSONObject? = try {
+                                JSONObject(data)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            // 错误帧：无名 data 只含 error 对象；notice 可随 error 下发
+                            if (obj?.has("error") == true && obj.optJSONObject("error") != null) {
+                                val errObj = obj.optJSONObject("error")
+                                val msg = errObj?.optString("message", "生成失败") ?: "生成失败"
+                                val notice = errorNoticeOf(errObj)
+                                stopFrames()
+                                assistant.pendingRequestId = null
+                                val interrupted = errObj?.optString("type") == "upstream_error"
+                                val hasBody = fragments.any { it is Fragment.Response && it.content.isNotBlank() }
+                                assistant.status = if (interrupted && hasBody) MsgStatus.INCOMPLETE else MsgStatus.FAILED
+                                addFragment(Fragment.TemplateResponse(msg))
+                                session.updatedAt = Archive.nowIso()
+                                publishFrame()
+                                cb.onError(500, "STREAM_ERROR", msg, notice)
+                                return@withContext false
+                            }
+                            if (ev.event == "message_stop" || obj?.optString("type") == "message_stop" || data == "[DONE]") {
+                                receivedStop = true
+                                break
+                            }
+                            when (ev.event.ifBlank { "message" }) {
+                                "ping" -> {}
+                                else -> {
+                                    val type = obj?.optString("type") ?: ""
+                                    when (type) {
+                                        "message_start" -> {
+                                            val u = obj?.optJSONObject("message")?.optJSONObject("usage")
+                                            if (u != null) inputTokens = u.optLong("input_tokens", 0L)
+                                        }
+                                        "content_block_start" -> {
+                                            val block = obj?.optJSONObject("content_block") ?: continue
+                                            when (block.optString("type")) {
+                                                "text" -> {
+                                                    val content = block.optString("text", "")
+                                                    beginTextBlock(Fragment.Response(content, appendStream = Any()), content)
+                                                }
+                                                "thinking" -> {
+                                                    val content = block.optString("thinking", "")
+                                                    beginTextBlock(Fragment.Think(content, appendStream = Any()), content)
+                                                    thinkStartedAt = SystemClock.elapsedRealtime()
+                                                }
+                                                "server_tool_use" -> {
+                                                    finalizeBlock()
+                                                    val input = block.optJSONObject("input")
+                                                    val name = block.optString("name")
+                                                    if (name == "deepseek_web_search") {
+                                                        val qs = ArrayList<String>()
+                                                        input?.optString("query")?.takeIf { it.isNotBlank() }?.let { qs.add(it) }
+                                                        val qa = input?.optJSONArray("queries")
+                                                        if (qa != null) for (k in 0 until qa.length()) {
+                                                            val q = qa.optString(k)
+                                                            if (q.isNotBlank()) qs.add(q)
+                                                        }
+                                                        pendingSearchQueries = qs
+                                                        pendingStageId = input?.optString("stage_id")?.takeIf { it.isNotBlank() }
+                                                    } else if (name == "deepseek_read_url") {
+                                                        // read_link 调用：等结果块配对（保留原始块供多轮回传）
+                                                        pendingReadToolUse = block
                                                     }
-                                                    pendingSearchQueries = qs
-                                                    pendingStageId = input?.optString("stage_id")?.takeIf { it.isNotBlank() }
-                                                } else if (name == "deepseek_read_url") {
-                                                    // read_link 调用：等结果块配对（保留原始块供多轮回传）
-                                                    pendingReadToolUse = block
                                                 }
-                                            }
-                                            "web_search_tool_result" -> {
-                                                finalizeBlocks()
-                                                val rs = ArrayList<SearchResult>()
-                                                val ca = block.optJSONArray("content") ?: JSONArray()
-                                                for (k in 0 until ca.length()) {
-                                                    val ro = ca.optJSONObject(k) ?: continue
-                                                    if (ro.optString("type") != "web_search_result") continue
-                                                    rs.add(
-                                                        SearchResult(
-                                                            url = ro.optString("url"),
-                                                            title = ro.optString("title"),
-                                                            snippet = ro.optString("snippet"),
-                                                            publishedAt = if (ro.isNull("page_age")) null else ro.optString("page_age"),
-                                                            siteName = if (ro.isNull("site_name")) null else ro.optString("site_name"),
+                                                "web_search_tool_result" -> {
+                                                    finalizeBlock()
+                                                    val rs = ArrayList<SearchResult>()
+                                                    val ca = block.optJSONArray("content") ?: JSONArray()
+                                                    for (k in 0 until ca.length()) {
+                                                        val ro = ca.optJSONObject(k) ?: continue
+                                                        if (ro.optString("type") != "web_search_result") continue
+                                                        rs.add(
+                                                            SearchResult(
+                                                                url = ro.optString("url"),
+                                                                title = ro.optString("title"),
+                                                                snippet = ro.optString("snippet"),
+                                                                publishedAt = if (ro.isNull("page_age")) null else ro.optString("page_age"),
+                                                                siteName = if (ro.isNull("site_name")) null else ro.optString("site_name"),
+                                                                siteIcon = ro.opt("site_icon") as? String,
+                                                            )
+                                                        )
+                                                    }
+                                                    addFragment(
+                                                        Fragment.ToolSearch(
+                                                            pendingSearchQueries ?: emptyList(),
+                                                            rs,
+                                                            if (rs.isEmpty()) "FAILED" else "FINISHED",
+                                                            pendingStageId,
                                                         )
                                                     )
+                                                    frameUrgent = true
+                                                    pendingSearchQueries = null
+                                                    pendingStageId = null
                                                 }
-                                                assistant.fragments.add(
-                                                    Fragment.ToolSearch(
-                                                        pendingSearchQueries ?: emptyList(),
-                                                        rs,
-                                                        if (rs.isEmpty()) "FAILED" else "FINISHED",
-                                                        pendingStageId,
-                                                    )
+                                                "web_fetch_tool_result" -> {
+                                                    val content = block.optJSONObject("content")
+                                                    if (content != null && content.optString("type") == "web_fetch_result") {
+                                                        pendingReadLink.add(
+                                                            ReadLinkResult(
+                                                                url = content.optString("url"),
+                                                                title = content.optString("title", "").ifBlank { null },
+                                                                signature = block.optString("signature", ""),
+                                                                toolUseJson = pendingReadToolUse?.toString() ?: "",
+                                                                resultJson = block.toString(),
+                                                            )
+                                                        )
+                                                        pendingReadToolUse = null
+                                                    }
+                                                }
+                                                // 客户端工具等不支持的块忽略
+                                            }
+                                        }
+                                        "content_block_delta" -> {
+                                            if (firstTokenAt == 0L) {
+                                                firstTokenAt = System.currentTimeMillis()
+                                                android.util.Log.d(
+                                                    "GravbitPerf",
+                                                    "first-token=${firstTokenAt - t0}ms (byok=$byok model=$model thinking=$thinking)",
                                                 )
-                                                pendingSearchQueries = null
-                                                pendingStageId = null
                                             }
-                                            "web_fetch_tool_result" -> {
-                                                val content = block.optJSONObject("content")
-                                                if (content != null && content.optString("type") == "web_fetch_result") {
-                                                    pendingReadLink.add(
-                                                        ReadLinkResult(
-                                                            url = content.optString("url"),
-                                                            title = content.optString("title", "").ifBlank { null },
-                                                            signature = block.optString("signature", ""),
-                                                            toolUseJson = pendingReadToolUse?.toString() ?: "",
-                                                            resultJson = block.toString(),
+                                            val delta = obj?.optJSONObject("delta") ?: continue
+                                            val active = fragments.getOrNull(activeIndex)
+                                            when (delta.optString("type")) {
+                                                "text_delta" -> if (active is Fragment.Response) appendText(delta.optString("text"))
+                                                "thinking_delta" -> if (active is Fragment.Think) appendText(delta.optString("thinking"))
+                                                "citations_delta" -> {
+                                                    val cit = delta.optJSONObject("citation")
+                                                    val url = cit?.optString("url")
+                                                    if (active is Fragment.Response && !url.isNullOrBlank()) {
+                                                        fragments[activeIndex] = active.copy(
+                                                            citations = active.citations + Citation(
+                                                                url = url,
+                                                                title = cit?.optString("title", "")?.ifBlank { null },
+                                                                citedText = cit?.optString("cited_text") ?: "",
+                                                            ),
+                                                            // 项1：引用落点=抵达时正文长度（官方 s_028 段末小数字）
+                                                            citePositions = active.citePositions + activeText.length,
                                                         )
-                                                    )
-                                                    pendingReadToolUse = null
+                                                        frameDirty = true
+                                                        frameUrgent = true
+                                                    }
                                                 }
+                                                // signature_delta：归档不保留签名，忽略
                                             }
-                                            // 客户端工具等不支持的块忽略
                                         }
-                                    }
-                                    "content_block_delta" -> {
-                                        if (firstTokenAt == 0L) {
-                                            firstTokenAt = System.currentTimeMillis()
-                                            android.util.Log.d(
-                                                "GravbitPerf",
-                                                "first-token=${firstTokenAt - t0}ms (byok=$byok model=$model thinking=$thinking)",
-                                            )
-                                        }
-                                        val delta = obj?.optJSONObject("delta") ?: continue@loop
-                                        var notifyUpdate = true
-                                        when (delta.optString("type")) {
-                                            "text_delta" -> currentResponse?.let {
-                                                val text = delta.optString("text")
-                                                respBuf.append(text)
-                                                notifyUpdate = publishDelta(text)
+                                        "content_block_stop" -> finalizeBlock()
+                                        "message_delta" -> {
+                                            val delta = obj?.optJSONObject("delta")
+                                            stopReason = delta?.optString("stop_reason", stopReason ?: "")
+                                            val title = delta?.optString("title", "")?.trim()
+                                            if (!title.isNullOrBlank() && session.title.isNullOrBlank()) {
+                                                autoTitle = title
+                                                session.title = title
+                                                frameDirty = true
                                             }
-                                            "thinking_delta" -> currentThink?.let {
-                                                val text = delta.optString("thinking")
-                                                thinkBuf.append(text)
-                                                notifyUpdate = publishDelta(text)
-                                            }
-                                            "citations_delta" -> {
-                                                val cit = delta.optJSONObject("citation")
-                                                val url = cit?.optString("url")
-                                                if (currentResponse != null && !url.isNullOrBlank()) {
-                                                    val cur = currentResponse!!
-                                                    val contentNow = respBuf.toString()
-                                                    currentResponse = cur.copy(
-                                                        content = contentNow,
-                                                        citations = cur.citations + Citation(
-                                                            url = url,
-                                                            title = cit?.optString("title", "")?.ifBlank { null },
-                                                            citedText = cit?.optString("cited_text") ?: "",
-                                                        ),
-                                                        // 项1：引用落点=抵达时正文长度（官方 s_028 段末小数字）
-                                                        citePositions = cur.citePositions + contentNow.length,
-                                                    )
-                                                    if (respFragIdx in assistant.fragments.indices) assistant.fragments[respFragIdx] = currentResponse!!
-                                                    assistant.rev.intValue += 1
-                                                }
-                                            }
-                                            // signature_delta：归档不保留签名，忽略
+                                            // R17-4：usage.output_tokens（累计值）
+                                            val u = obj?.optJSONObject("usage")
+                                            if (u != null) outputTokens = u.optLong("output_tokens", outputTokens)
                                         }
-                                        if (!notifyUpdate) continue@loop
-                                    }
-                                    "content_block_stop" -> finalizeBlocks()
-                                    "message_delta" -> {
-                                        val delta = obj?.optJSONObject("delta")
-                                        stopReason = delta?.optString("stop_reason", stopReason ?: "")
-                                        val title = delta?.optString("title", "")?.trim()
-                                        if (!title.isNullOrBlank() && session.title.isNullOrBlank()) {
-                                            autoTitle = title
-                                            session.title = title
-                                        }
-                                        // R17-4：usage.output_tokens（累计值）
-                                        val u = obj?.optJSONObject("usage")
-                                        if (u != null) outputTokens = u.optLong("output_tokens", outputTokens)
                                     }
                                 }
                             }
                         }
-                        cb.onUpdate()
+                        if (!receivedStop) requestFrame()
                     }
+                    if (receivedStop) break
                 }
             }
 
-            finalizeBlocks()
-            if (pendingReadLink.isNotEmpty()) {
-                assistant.fragments.add(Fragment.ReadLink(pendingReadLink.toList()))
-            }
             coroutineContext.ensureActive()
-            assistant.accumulatedTokenUsage = inputTokens + outputTokens
-            session.updatedAt = Archive.nowIso()
-            if (!receivedStop && requestId != null) {
+            val detached = !receivedStop && requestId != null
+            var emptyReply = false
+            synchronized(frameLock) {
+                stopFrames()
+                if (pendingReadLink.isNotEmpty()) addFragment(Fragment.ReadLink(pendingReadLink.toList()))
+                assistant.accumulatedTokenUsage = inputTokens + outputTokens
+                session.updatedAt = Archive.nowIso()
+                if (!detached) {
+                    assistant.pendingRequestId = null
+                    emptyReply = stopReason != "refusal" &&
+                        fragments.none { it is Fragment.Response && it.content.isNotBlank() }
+                    assistant.status = if (emptyReply) {
+                        addFragment(Fragment.TemplateResponse(EMPTY_REPLY_MESSAGE))
+                        MsgStatus.FAILED
+                    } else {
+                        statusOfStopReason(if (receivedStop) stopReason ?: "end_turn" else stopReason)
+                    }
+                }
+                publishFrame(force = true)
+            }
+            if (detached) {
                 cb.onDetached()
                 return@withContext false
             }
-            assistant.pendingRequestId = null
-            assistant.rev.intValue += 1
-            assistant.status = statusOfStopReason(if (receivedStop) stopReason ?: "end_turn" else stopReason)
-            cb.onUpdate()
             cb.onDone(autoTitle)
-            return@withContext true
+            return@withContext !emptyReply
         } catch (e: CancellationException) {
-            if (requestId == null) {
-                try { finalizeBlocks() } catch (_: Exception) {}
-                assistant.fragments.removeAll { it is Fragment.Think && it.content.isBlank() }
-                if (assistant.status == MsgStatus.WIP) assistant.status = MsgStatus.INCOMPLETE
-                if (Archive.replyText(assistant).isBlank() && assistant.fragments.isEmpty()) {
-                    session.messages.remove(assistant)
-                }
-                session.updatedAt = Archive.nowIso()
-                cb.onUpdate()
-            }
+            finishCancelledStream()
             throw e
         } catch (e: Exception) {
+            if (!isActive) finishCancelledStream()
             coroutineContext.ensureActive()
-            try { finalizeBlocks() } catch (_: Exception) {}
-            if (assistant.pendingRequestId != null && e is java.io.IOException) {
+            val detached = assistant.pendingRequestId != null && e is java.io.IOException
+            val timedOut = e is java.net.SocketTimeoutException
+            val hasText = synchronized(frameLock) {
+                stopFrames()
+                val hasBody = fragments.any { it is Fragment.Response && it.content.isNotBlank() }
+                if (!detached) {
+                    assistant.pendingRequestId = null
+                    assistant.status = if (timedOut && hasBody) MsgStatus.INCOMPLETE else MsgStatus.FAILED
+                    if (!timedOut || !hasBody) {
+                        addFragment(
+                            Fragment.TemplateResponse(
+                                if (timedOut) "连接超时，请重试" else "网络错误：${e.message ?: e.javaClass.simpleName}"
+                            )
+                        )
+                    }
+                }
                 session.updatedAt = Archive.nowIso()
+                publishFrame(force = true)
+                hasBody
+            }
+            if (detached) {
                 cb.onDetached()
                 return@withContext false
             }
-            assistant.pendingRequestId = null
-            val timedOut = e is java.net.SocketTimeoutException
-            val hasText = Archive.replyText(assistant).isNotBlank()
-            assistant.status = if (timedOut && hasText) MsgStatus.INCOMPLETE else MsgStatus.FAILED
-            if (!timedOut || !hasText) {
-                assistant.fragments.add(
-                    Fragment.TemplateResponse(
-                        if (timedOut) "连接超时，请重试" else "网络错误：${e.message ?: e.javaClass.simpleName}"
-                    )
-                )
-            }
-            session.updatedAt = Archive.nowIso()
-            cb.onUpdate()
             cb.onError(
                 if (timedOut) 504 else 0,
                 if (timedOut) "TIMEOUT" else "NETWORK",

@@ -74,38 +74,8 @@ object BalanceCaps {
         if (ByokStore.isByok) {
             // R27：BYOK 零 gate；今日=本地会话汇总，余额=官方 /user/balance（仅 api.deepseek.com）
             byokTodayTokens = computeByokTodayTokens()
-            if (!ByokStore.hasKey) {
-                byokBalanceDisplay = "—"
-                android.util.Log.d("GravbitCaps", "byok refresh tokens=$byokTodayTokens no-key balance=—")
-                return
-            }
-            val now = System.currentTimeMillis()
-            if (now - byokBalanceAt < BYOK_BALANCE_TTL_MS) {
-                android.util.Log.d("GravbitCaps", "byok refresh tokens=$byokTodayTokens balance=${byokBalanceDisplay} (cache)")
-                return
-            }
-            if (byokFetching) return
-            byokFetching = true
-            byokLoading = true
-            scope.launch {
-                try {
-                    val v = ByokStore.fetchOfficialBalance()
-                    byokBalanceDisplay = v ?: "—"
-                    byokBalanceAt = System.currentTimeMillis()
-                    android.util.Log.d(
-                        "GravbitCaps",
-                        "byok refresh tokens=$byokTodayTokens balance=${byokBalanceDisplay} (official api.deepseek.com)",
-                    )
-                } catch (e: Exception) {
-                    byokBalanceDisplay = "—"
-                    android.util.Log.d("GravbitCaps", "byok balance fail silent: ${e.javaClass.simpleName}")
-                } finally {
-                    byokFetching = false
-                    byokLoading = false
-                    byokBalanceAt = System.currentTimeMillis()
-                }
-            }
-            return // never touch gate in BYOK
+            // No passive credentials or requests on first launch. The chat request is user-initiated.
+            return
         }
         if (Http.authCookie.isNullOrBlank()) {
             android.util.Log.d("GravbitCaps", "skip no-cookie (zero request)")

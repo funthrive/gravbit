@@ -1,5 +1,9 @@
 package cn.funthrive.gravbit.ui
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -20,7 +24,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.interaction.DragInteraction
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -56,6 +60,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,16 +71,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.text.font.FontWeight
@@ -109,6 +120,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -123,13 +135,17 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -146,9 +162,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.positionInParent
@@ -157,23 +177,25 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.Role as SemanticRole
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.funthrive.gravbit.IncomingShares
 import cn.funthrive.gravbit.R
 import cn.funthrive.gravbit.chat.Archive
 import cn.funthrive.gravbit.net.Api
@@ -197,6 +219,7 @@ import cn.funthrive.gravbit.data.SessionStore
 import cn.funthrive.gravbit.data.SettingsStore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -231,27 +254,64 @@ private fun ShareImportErrorKind.importMessage(): String = when (this) {
     ShareImportErrorKind.NETWORK -> "读取失败，请检查网络或稍后重试"
 }
 
-/** 聊天主界面：卡片式会话抽屉（DeepSeek 同款跟手推拉）+ 消息流 + 输入区 */
+private data class DrawerMotion(
+    val target: Float,
+    val animate: Boolean = false,
+    val velocity: Float = 0f,
+    val from: Float? = null,
+)
+
+/** 聊天主界面：卡片式会话抽屉 + 消息流 + 输入区 */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelection?>) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val config = LocalConfiguration.current
+    // The window may be smaller than the device in split screen or freeform mode.
+    val useTabletLayout = config.screenWidthDp >= 600 && config.screenHeightDp >= 480
+    val currentTabletLayout by rememberUpdatedState(useTabletLayout)
+    val leftSystemGestureInset = WindowInsets.systemGestures.getLeft(density, layoutDirection)
+    val rightSystemGestureInset = WindowInsets.systemGestures.getRight(density, layoutDirection)
+    var tabletSidebarVisible by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val dockedSidebarVisible = useTabletLayout && (tabletSidebarVisible ?: (config.screenWidthDp >= 720))
+    val tabletSidebarWidth = (config.screenWidthDp * 0.27f).coerceIn(220f, 286f).dp
+    val dockedSidebarWidth = if (dockedSidebarVisible) tabletSidebarWidth else 0.dp
+    val showTabletTitle = useTabletLayout && config.screenWidthDp.dp - dockedSidebarWidth >= 620.dp
+    val sessionsScroll = rememberLazyListState()
     val screenWidthPx = with(density) { config.screenWidthDp.dp.toPx() }
     // Round 4：官方留 ~15-20% 底层露边→86% 收窄到 80%
     val drawerWidthPx = screenWidthPx * 0.80f
     // 抽屉进度 0=主页 1=列表全开；主页常驻不消失，卡片浮层推开，右侧始终留一条边
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(0f).apply { updateBounds(0f, 1f) } }
     // 卡片水平行程=抽屉宽+右侧 12px 露边；手指位移按这个行程换算才是 1:1
     val dragRange = drawerWidthPx + 12f
-    // restricted pointer scope 不能直接 snapTo；单消费者按最新目标顺序应用，避免每事件 launch 竞态
-    val dragFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<Float?>(null) }
-    LaunchedEffect(Unit) {
-        dragFlow.collectLatest { target ->
-            if (target != null) {
-                progress.snapTo(target)
+    // 拖动、松手和按钮共用同一个动画驱动，后来的动作接管进度。
+    val drawerMotion = remember { kotlinx.coroutines.flow.MutableStateFlow(DrawerMotion(0f)) }
+    LaunchedEffect(drawerMotion) {
+        drawerMotion.collectLatest { motion ->
+            if (motion.animate) {
+                motion.from?.let { progress.snapTo(it) }
+                progress.animateTo(
+                    motion.target,
+                    spring(stiffness = 400f, dampingRatio = 0.92f),
+                    initialVelocity = motion.velocity,
+                )
+            } else {
+                progress.snapTo(motion.target)
             }
+        }
+    }
+    LaunchedEffect(useTabletLayout) {
+        if (useTabletLayout) drawerMotion.value = DrawerMotion(0f)
+    }
+    val incomingShare = IncomingShares.next
+    var showImportPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(incomingShare) {
+        if (incomingShare != null) {
+            showImportPrompt = false
+            drawerMotion.value = DrawerMotion(0f)
         }
     }
     // 进入会话列表时收起键盘（图2：列表与键盘同屏）
@@ -266,89 +326,14 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
         }
     }
 
-    // R9 追补-1 属主裁决"就是一个动画"：开/关同一 spring 曲线单驱动，初速连续=fling 手感
-    fun settleTo(target: Float, velocityNorm: Float = 0f) {
-        scope.launch {
-            progress.animateTo(
-                target,
-                spring(stiffness = 400f, dampingRatio = 0.92f),
-                initialVelocity = velocityNorm,
-            )
-        }
-    }
-
-    // 拖拽共享逻辑（修复 M4b 回归）：不能用 Modifier.draggable 挂卡片全宽——
-    // 实测它会抢抽屉内部所有 clickable 的 tap（新对话/齿轮/头像行全失效）。
-    // 改 exclusive pointerInput：先 awaitPointerEvent 看第一手，等孩子先 claim；
-    // 之后只认**水平** touch-slop（纯竖直/纯点击永不 consume，交还列表滚动与按钮）。
-    // 位移跟手 snapTo，松手按速度+位置 settle（官方手感不变）。
-    fun Modifier.cardDrag(source: String = "card"): Modifier = pointerInput(Unit) {
-        awaitEachGesture {
-            // 从列表行/按钮上起手也要能转成抽屉拖拽：down 允许被子 View 消费
-            val down = awaitFirstDown(requireUnconsumed = false)
-            // pointer 坐标是卡片本地坐标；卡片自身在平移/缩放，必须换回屏幕坐标，否则会反馈抖动
-            fun screenX(localX: Float): Float = when (source) {
-                "CARD" -> localX + (progress.value - 1f) * dragRange
-                "HOME" -> screenWidthPx / 2f + (localX - screenWidthPx / 2f) * (1f - 0.04f * progress.value)
-                else -> localX
-            }
-            var active = false
-            var lastX = screenX(down.position.x)
-            var startX = lastX
-            var startProgress = progress.value
-            var vPx = 0f
-            var lastT = System.nanoTime()
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    if (active) {
-                        dragFlow.value = null
-                        val target = when {
-                            vPx > 900f -> 1f
-                            vPx < -900f -> 0f
-                            else -> if (progress.value >= 0.5f) 1f else 0f
-                        }
-                        settleTo(target, vPx / dragRange)
-                    }
-                    break
-                }
-                val dxTotal = change.position.x - down.position.x
-                if (!active) {
-                    // #245 手势仲裁规则②③：按下时横向滚动内容（表格/代码块/附件行）不在最左=已认领本次手势，
-                    // 抽屉全程退出——即使内容滚到左缘也不接力，就地停止；内容在最左时 claimed=false，
-                    // 右滑照常拉出抽屉（规则①）
-                    if (HScrollClaim.claimed) break
-                    // R11-4 属主仲裁：初动方向判定——与水平轴夹角 ≤30°（|dy| ≤ |dx|·tan30°≈0.577）才由横向接管；
-                    // 与垂直轴 ≤60° 或中间带一律垂直优先（交还列表滚动），消除左右滑与上下滚冲突
-                    val dyTotal = change.position.y - down.position.y
-                    val horizontalEnough = abs(dyTotal) <= abs(dxTotal) * 0.577f
-                    if (abs(dxTotal) > viewConfiguration.touchSlop && horizontalEnough) {
-                        active = true
-                        startX = screenX(change.position.x)
-                        startProgress = progress.value
-                        lastX = startX
-                    } else {
-                        continue
-                    }
-                }
-                val x = screenX(change.position.x)
-                val dx = x - lastX
-                lastX = x
-                val now = System.nanoTime()
-                val dt = ((now - lastT) / 1e9f).coerceAtLeast(0.001f)
-                lastT = now
-                vPx = dx / dt
-                change.consume()
-                // 绝对映射：手指总位移 / 卡片总行程；不再每个事件 launch 协程读旧 progress
-                val target = (startProgress + (x - startX) / dragRange).coerceIn(0f, 1f)
-                dragFlow.value = target
-            }
+    fun settleTo(target: Float, velocityNorm: Float = 0f, from: Float? = null) {
+        if (!currentTabletLayout) {
+            drawerMotion.value = DrawerMotion(target, animate = true, velocity = velocityNorm, from = from)
         }
     }
 
     BackLayer("drawer", 10) {
-        if (backEnabled) { settleTo(0f); true } else false
+        if (!useTabletLayout && backEnabled) { settleTo(0f); true } else false
     }
 
     // Round 3 抽屉：会话长按=底部圆角弹层（置顶/重命名/删除/多选），弹层状态提到 ChatScreen 级免被卡片裁切
@@ -421,6 +406,17 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { chatCoordinates = it }
+            .then(
+                if (useTabletLayout) Modifier else Modifier.drawerSwipe(
+                    leftSystemInset = leftSystemGestureInset,
+                    rightSystemInset = rightSystemGestureInset,
+                    dragRange = dragRange,
+                    canSwipe = { BlockSelectState.msgId == null && shareMessageSelection.value == null },
+                    progress = { progress.value },
+                    onDrag = { drawerMotion.value = DrawerMotion(it) },
+                    onSettle = ::settleTo,
+                ),
+            )
             .pointerInput(Unit) {
                 // 观察整页点击，包括已由标题、链接或输入框消费的点击。
                 // 选区工具的按下、长按、双击重新选段及拖动由子控件先处理。
@@ -449,102 +445,114 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                 }
             },
     ) {
-        // 主页常驻；推进中 iOS 式推后缩放+圆角（官方=底层右侧露边带圆角，对照 05fa4a06）
-        Box(
+        val paneInsets = if (useTabletLayout) {
+            Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+        } else {
             Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    shape = SafeRoundedShape((22 * progress.value).coerceAtLeast(0f).dp)
-                    clip = true
-                    scaleX = 1f - 0.04f * progress.value
-                    scaleY = 1f - 0.04f * progress.value
-                },
-        ) {
-            // R6-6：内容层同款 exclusive 水平手势——先让孩子 claim（点击/竖滑永不 consume），
-            // 水平超 slop 且为主方向才接管开合抽屉；跟手位移由 progress 单源驱动（列表+主页+scrim 同帧联动）
+        }
+        Box(Modifier.fillMaxSize().then(paneInsets)) {
+            // 主页常驻；推进中 iOS 式推后缩放+圆角（官方=底层右侧露边带圆角，对照 05fa4a06）
             Box(
                 Modifier
                     .fillMaxSize()
-                    .cardDrag("HOME"),
+                    .padding(start = dockedSidebarWidth)
+                    .graphicsLayer {
+                        if (!useTabletLayout) {
+                            shape = SafeRoundedShape((22 * progress.value).coerceAtLeast(0f).dp)
+                            clip = true
+                            scaleX = 1f - 0.04f * progress.value
+                            scaleY = scaleX
+                        }
+                    },
             ) {
                 HomeContent(
-                    onMenu = { settleTo(1f) },
-                    drawerVisible = drawerVisible,
+                    onMenu = {
+                        if (useTabletLayout) {
+                            BlockSelectState.close()
+                            tabletSidebarVisible = !dockedSidebarVisible
+                        } else {
+                            settleTo(1f)
+                        }
+                    },
+                    drawerVisible = !useTabletLayout && drawerVisible,
+                    useTabletLayout = useTabletLayout,
+                    dockedSidebarVisible = dockedSidebarVisible,
+                    showTabletTitle = showTabletTitle,
                     shareMessageSelection = shareMessageSelection,
                     onMessageViewportPositioned = { messageViewport = it },
                 )
             }
-        }
 
-        // 遮罩：仅在推进中出现；点击关闭；
-        // R7-①：挂同款 exclusive 水平手势=左滑关闭全程跟手（属主批评"划完才播动画"根因=
-        // 打开态下右侧露边被遮罩吃掉 touch，此前只有 tap 无 drag；现拖动位移连续+松手 settle）
-        if (scrimVisible) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawBehind { drawRect(Color.Black.copy(alpha = 0.36f * progress.value)) }
-                    .cardDrag("SCRIM")
-                    .pointerInput(Unit) { detectTapGestures { settleTo(0f) } }
-            )
-        }
+            // Tap the scrim to close. The root modifier handles swipes on both surfaces.
+            if (!useTabletLayout && scrimVisible) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind { drawRect(Color.Black.copy(alpha = 0.36f * progress.value)) }
+                        .pointerInput(Unit) { detectTapGestures { settleTo(0f) } }
+                )
+            }
 
-        // 卡片抽屉：圆角+阴影+右边留白，跟手平移
-        ChatDrawerPanel(
-            width = with(density) { drawerWidthPx.toDp() },
-            modifier = Modifier
-                .graphicsLayer { translationX = (progress.value - 1f) * (drawerWidthPx + 12f) }
-                .cardDrag("CARD"),
-        ) {
-            SessionsDrawer(
-                onOpen = {
-                    BlockSelectState.close()
-                    AppChat.open(it)
-                    settleTo(0f)
-                },
-                onNew = {
-                    BlockSelectState.close()
-                    AppChat.enterNewChat()
-                    settleTo(0f)
-                },
-                onAccount = {
-                    // #163：snap 关抽屉 + 无转场切 Account，避免中间露出 Home 一帧。
-                    scope.launch {
-                        progress.snapTo(0f)
-                        Session.navigateInstant(Screen.Account)
-                    }
-                },
-                onLongPress = { longPressId = it },
-                selMode = selMode,
-                selected = selectedIds.toList(),
-                onToggle = { id -> if (selectedIds.contains(id)) selectedIds.remove(id) else selectedIds.add(id) },
-                onSetSelected = { id, want ->
-                    if (want) {
-                        if (!selectedIds.contains(id)) selectedIds.add(id)
+            if (dockedSidebarVisible || (!useTabletLayout && scrimVisible)) {
+                ChatDrawerPanel(
+                    width = if (dockedSidebarVisible) tabletSidebarWidth else with(density) { drawerWidthPx.toDp() },
+                    modifier = if (dockedSidebarVisible) {
+                        Modifier.align(Alignment.CenterStart)
                     } else {
-                        selectedIds.remove(id)
-                    }
-                },
-                onSelectAll = {
-                    if (selectedIds.size == AppChat.sessions.size) selectedIds.clear()
-                    else { selectedIds.clear(); selectedIds.addAll(AppChat.sessions.map { it.id }) }
-                },
-                onExitSelect = { selMode = false; selectedIds.clear() },
-                onEnterSelect = {
-                    selMode = true
-                    selectedIds.clear()
-                },
-                onBulkPin = { bulkPin() },
-                onBulkDelete = { bulkDelete() },
-                onBulkShare = { bulkShare() },
-                onShareImport = {
-                    shareImportSeconds = shareImportWait?.remainingSeconds() ?: 0L
-                    if (shareImportWait == null) shareLink = ""
-                    shareImportError = null
-                    shareGuideVisible = !FirstRun.shareImportTutorialDone(ctxS)
-                    shareImportOpen = true
-                },
-            )
+                        Modifier.graphicsLayer { translationX = (progress.value - 1f) * dragRange }
+                    },
+                    docked = dockedSidebarVisible,
+                ) {
+                    SessionsDrawer(
+                        docked = dockedSidebarVisible,
+                        listScroll = sessionsScroll,
+                        onOpen = {
+                            BlockSelectState.close()
+                            AppChat.open(it)
+                            settleTo(0f)
+                        },
+                        onNew = {
+                            BlockSelectState.close()
+                            AppChat.enterNewChat()
+                            settleTo(0f)
+                        },
+                        onAccount = {
+                            drawerMotion.value = DrawerMotion(0f)
+                            Session.navigateInstant(Screen.Account)
+                        },
+                        onLongPress = { longPressId = it },
+                        selMode = selMode,
+                        selected = selectedIds.toList(),
+                        onToggle = { id -> if (selectedIds.contains(id)) selectedIds.remove(id) else selectedIds.add(id) },
+                        onSetSelected = { id, want ->
+                            if (want) {
+                                if (!selectedIds.contains(id)) selectedIds.add(id)
+                            } else {
+                                selectedIds.remove(id)
+                            }
+                        },
+                        onSelectAll = {
+                            if (selectedIds.size == AppChat.sessions.size) selectedIds.clear()
+                            else { selectedIds.clear(); selectedIds.addAll(AppChat.sessions.map { it.id }) }
+                        },
+                        onExitSelect = { selMode = false; selectedIds.clear() },
+                        onEnterSelect = {
+                            selMode = true
+                            selectedIds.clear()
+                        },
+                        onBulkPin = { bulkPin() },
+                        onBulkDelete = { bulkDelete() },
+                        onBulkShare = { bulkShare() },
+                        onShareImport = {
+                            shareImportSeconds = shareImportWait?.remainingSeconds() ?: 0L
+                            if (shareImportWait == null) shareLink = ""
+                            shareImportError = null
+                            shareGuideVisible = !FirstRun.shareImportTutorialDone(ctxS)
+                            shareImportOpen = true
+                        },
+                    )
+                }
+            }
         }
 
         if (shareImportOpen) {
@@ -937,9 +945,8 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
 
         // R14：首次使用且本地无历史 → 「从 DeepSeek 导入历史」引导（一次性；永久入口=设置→数据控制）
     val firstRunCtx = LocalContext.current
-    var showImportPrompt by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!cn.funthrive.gravbit.data.FirstRun.importTutorialDone(firstRunCtx) && AppChat.sessions.isEmpty()) {
+        if (incomingShare == null && !FirstRun.importTutorialDone(firstRunCtx) && AppChat.sessions.isEmpty()) {
             showImportPrompt = true
         }
     }
@@ -962,33 +969,6 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
 
     // Round 4 深色胶囊 Toast 已上移 AppRoot（全局唯一 host）
 
-        // 定案：不做左缘滑开区——实验证实顶栏 draggable 盖汉堡会吃点击，且模拟器/真机左缘
-        // 均被系统返回手势劫持（swipe 直接退 App）。开=汉堡（动画 180ms），关=卡片左滑/点遮罩/返回键。
-
-
-    }
-}
-
-/**
- * #245 手势仲裁（属主定案三规则）：表格/代码块等横向滚动容器在**按下那一刻**记录 scroll 值定归属——
- * ① 已在最左（==0）→ 不认领，右滑放行给抽屉手势；② 不在最左（>0）→ 认领整次手势，
- * cardDrag 侧据此全程退出（即使内容滚动中到达左缘也不接力给抽屉=规则③，就地停止）。
- * 用 down 时刻取值而不是消费判定，绕开 overscroll 在边缘也会 consume 的语义歧义。
- */
-object HScrollClaim {
-    var claimed by androidx.compose.runtime.mutableStateOf(false)
-}
-
-/** 挂在横向滚动容器上：down 记归属、全部手指抬起后复位。不消费任何事件。 */
-fun Modifier.hScrollClaim(state: ScrollState): Modifier = pointerInput(state) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        HScrollClaim.claimed = state.value > 0f
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-            if (event.changes.none { it.pressed }) break
-        }
-        HScrollClaim.claimed = false
     }
 }
 
@@ -1000,11 +980,15 @@ internal data class ShareMessageSelection(val sessionId: String, val groupIds: S
 private fun HomeContent(
     onMenu: () -> Unit,
     drawerVisible: Boolean,
+    useTabletLayout: Boolean,
+    dockedSidebarVisible: Boolean,
+    showTabletTitle: Boolean,
     shareMessageSelection: MutableState<ShareMessageSelection?>,
     onMessageViewportPositioned: (Rect) -> Unit,
 ) {
     val session = AppChat.activeSession()
-    val streamingMessageId = session?.takeIf { AppChat.streamingId == it.id }?.currentMessageId
+    val streamingMessageId = session?.takeIf { AppChat.streamingId == it.id }?.messages?.lastOrNull()
+        ?.takeIf { it.role == Role.ASSISTANT && it.status == MsgStatus.WIP }?.id
     val shareGroups = remember(session, session?.revision, streamingMessageId) {
         shareMessageGroups(session?.messages?.toList().orEmpty(), streamingMessageId)
     }
@@ -1083,8 +1067,26 @@ private fun HomeContent(
                 ChatTopBar(
                     onMenu = onMenu,
                     onNew = { AppChat.enterNewChat() },
-                    title = { StatusCapsules(onBalanceClick = { Session.navigate(Screen.Account) }, showPeak = true) },
-                    actions = { AutoReadButton() },
+                    menuLabel = if (dockedSidebarVisible) "收起对话记录" else "展开对话记录",
+                    showNewAction = !dockedSidebarVisible,
+                    title = {
+                        if (showTabletTitle) {
+                            Text(
+                                session?.title ?: "新对话",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            StatusCapsules(onBalanceClick = { Session.navigate(Screen.Account) }, showPeak = true)
+                        }
+                    },
+                    actions = {
+                        if (showTabletTitle) {
+                            StatusCapsules(onBalanceClick = { Session.navigate(Screen.Account) }, showPeak = true)
+                        }
+                        AutoReadButton()
+                    },
                 )
             }
         },
@@ -1093,7 +1095,14 @@ private fun HomeContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .imePadding(),
+                .imePadding()
+                .then(
+                    if (useTabletLayout) {
+                        Modifier.wrapContentWidth().widthIn(max = 800.dp).fillMaxWidth().padding(horizontal = 8.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             val error = AppChat.lastError
             // gate error.notice 或拥挤/繁忙类走输入框上方提示条，顶部横幅只留余额/授权等常规错误
@@ -1399,6 +1408,8 @@ private fun sessionTokenLabel(s: cn.funthrive.gravbit.chat.ChatSession): String 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SessionsDrawer(
+    docked: Boolean,
+    listScroll: LazyListState,
     onOpen: (String) -> Unit, onNew: () -> Unit, onAccount: () -> Unit, onLongPress: (String) -> Unit,
     onEnterSelect: () -> Unit,
     selMode: Boolean, selected: List<String>, onToggle: (String) -> Unit,
@@ -1415,6 +1426,22 @@ private fun SessionsDrawer(
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
+        if (docked) {
+            Image(
+                painter = painterResource(R.drawable.brand_lockup),
+                contentDescription = "Gravbit",
+                colorFilter = brandDarkTint(),
+                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp).width(122.dp).height(32.dp),
+                contentScale = ContentScale.Fit,
+            )
+            if (!selMode) {
+                OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("开启新对话")
+                }
+            }
+        }
         ChatHistorySearch { Session.navigate(Screen.Search) }
         if (!selMode) {
             Row(
@@ -1459,11 +1486,12 @@ private fun SessionsDrawer(
             }
         }
         val order = listOf("今天", "昨天", "7 天内", "更早")
-        val grouped: List<Pair<String?, List<cn.funthrive.gravbit.chat.ChatSession>>> =
-            AppChat.sessions.groupBy { bucket(Archive.parseIso(it.updatedAt)) }
+        val sessions = AppChat.sessions
+        val grouped = remember(sessions, nowT / 60_000L) {
+            sessions.groupBy { bucket(Archive.parseIso(it.updatedAt)) }
                 .toList().sortedBy { order.indexOf(it.first) }
+        }
         val firstGroupHeader = grouped.firstOrNull()?.first
-        val listScroll = rememberScrollState()
         val pullState = rememberPullToRefreshState()
         var refreshing by remember { mutableStateOf(false) }
         val refreshScope = rememberCoroutineScope()
@@ -1514,7 +1542,8 @@ private fun SessionsDrawer(
                     },
             ) { RefreshIndicator(pullState.distanceFraction.coerceIn(0f, 1f), refreshing) }
         }
-        Column(
+        LazyColumn(
+            state = listScroll,
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned {
@@ -1588,14 +1617,11 @@ private fun SessionsDrawer(
                         }
                     }
                 }
-                .verticalScroll(listScroll)
                 .graphicsLayer { translationY = listShiftPx },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            var lastHeader: String? = null
             for ((header, list) in grouped) {
-                if (header != null && header != lastHeader) {
-                    lastHeader = header
+                item(key = "history-heading:$header", contentType = "heading") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1610,9 +1636,11 @@ private fun SessionsDrawer(
                             modifier = Modifier.weight(1f),
                         )
                         if (header == firstGroupHeader && selMode) {
+                            val allSelected = selected.size == sessions.size
                             Box(
                                 Modifier.size(30.dp).clip(CircleShape)
-                                    .clickable { onSelectAll() },
+                                    .clickable { onSelectAll() }
+                                    .semantics { contentDescription = if (allSelected) "取消全选" else "全选" },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(
@@ -1630,11 +1658,11 @@ private fun SessionsDrawer(
                         }
                     }
                 }
-            @Suppress("NAME_SHADOWING")
-            for (s in list) {
+            items(list, key = { "history-session:${it.id}" }, contentType = { "session" }) { s ->
                 // R17（令#009/#011）：抽屉行=勾选(多选态)/标题（+置顶星）+右侧已用 token；无头像/日期/摘要
                 val sel = selMode && selected.contains(s.id)
-                val metrics = remember(s.id) { SessionRowMetrics() }
+                val active = docked && !selMode && s.id == AppChat.activeId
+                DisposableEffect(s.id) { onDispose { rowBounds.remove(s.id) } }
                 val contentStart = androidx.compose.animation.core.animateDpAsState(
                     targetValue = if (selMode) 54.dp else 10.dp,
                     animationSpec = tween(180), label = "sessionContentStart",
@@ -1658,12 +1686,12 @@ private fun SessionsDrawer(
                         .drawWithContent {
                             drawContent()
                             if (!selMode || circleAlpha <= 0f) return@drawWithContent
-                            val offset = (metrics.layoutScroll - listScroll.value) + (listShiftPx - metrics.layoutPull)
-                            val rowTop = metrics.layoutTop + offset
                             val viewportTop = listBoxOrigin.y
+                            val row = listScroll.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == "history-session:${s.id}" } ?: return@drawWithContent
+                            val rowTop = viewportTop + row.offset + listShiftPx
                             val circleY = SessionSelectionGeometry.visibleCircleY(
                                 rowTop,
-                                metrics.layoutContentTop + offset,
                                 rowTop + size.height,
                                 viewportTop,
                                 viewportTop + listViewportHeight,
@@ -1686,16 +1714,13 @@ private fun SessionsDrawer(
                             }
                         }
                         .onGloballyPositioned {
-                            metrics.layoutTop = it.positionInRoot().y
-                            metrics.layoutScroll = listScroll.value.toFloat()
-                            metrics.layoutPull = listShiftPx
                             rowBounds[s.id] = it.boundsInRoot()
                         }
                         .padding(vertical = 1.dp)
                         .clip(SafeRoundedShape(14.dp))
                         .background(
                             androidx.compose.animation.animateColorAsState(
-                                targetValue = if (sel) cn.funthrive.gravbit.ui.theme.gravbitPillIdleBg() else Color.Transparent,
+                                targetValue = if (sel || active) cn.funthrive.gravbit.ui.theme.gravbitPillIdleBg() else Color.Transparent,
                                 animationSpec = tween(160),
                                 label = "selRowBg",
                             ).value,
@@ -1704,7 +1729,7 @@ private fun SessionsDrawer(
                             onClick = { if (selMode) onToggle(s.id) else onOpen(s.id) },
                             onLongClick = { if (!selMode) onLongPress(s.id) },
                         )
-                        .semantics { if (selMode) this.selected = sel }
+                        .semantics { if (selMode || docked) this.selected = sel || active }
                         .padding(
                             androidx.compose.foundation.layout.PaddingValues(
                                 start = contentStartDp,
@@ -1716,9 +1741,7 @@ private fun SessionsDrawer(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .weight(1f)
-                            .onGloballyPositioned { metrics.layoutContentTop = it.positionInRoot().y },
+                        modifier = Modifier.weight(1f),
                     ) {
                         if (s.pinned) {
                             Icon(Icons.Filled.Star, contentDescription = "已置顶", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
@@ -1743,7 +1766,7 @@ private fun SessionsDrawer(
                 }
             }
             }
-            if (AppChat.sessions.isEmpty()) {
+            if (sessions.isEmpty()) item(contentType = "empty") {
                 Text(
                     "还没有对话",
                     style = MaterialTheme.typography.bodySmall,
@@ -1752,18 +1775,20 @@ private fun SessionsDrawer(
                 )
             }
         }
-        // R19（令#013）：列表底部渐变遮罩（滚入 footer 前渐隐，非硬切）
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(56.dp)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainerLow),
+        if (!selMode) {
+            // 浏览时向底栏渐隐，多选时让可点击条目一直清晰可见。
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(Color.Transparent, MaterialTheme.colorScheme.surfaceContainerLow),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
         }
         // 固定高度底栏：多选动作条出现/消失时不再推动头像/账户/BYOK 行。
         Box(Modifier.fillMaxWidth().height(60.dp)) {
@@ -1895,109 +1920,190 @@ private fun MessageList(
     onToggleShareGroup: (Long) -> Unit,
 ) {
     // #137 F4：订阅会话整表替换信号（409 恢复），不依赖外层 sessions 交换间接触发。
-    @Suppress("UNUSED_VARIABLE") val sessionRevision = session.revision
+    val sessionRevision = session.revision
     // 列表快照：消息可能由 IO 协程增删（发送/停止/重新生成/409 恢复），
     // LazyColumn 的 count 与 content 必须读同一份不可变快照，否则会在测量期
     // 出现 IndexOutOfBounds（count=4 而列表已被 clear 成 3）。
     val messages = session.messages.toList()
+    val streaming = AppChat.streamingId == session.id
+    val streamingMessageId = session.currentMessageId.takeIf {
+        streaming && messages.lastOrNull()?.status == MsgStatus.WIP
+    }
+    val liveMessage = messages.lastOrNull { it.id == streamingMessageId }
+    val archivedResults = remember(session, sessionRevision, messages, liveMessage) {
+        messages.asSequence().filter { it !== liveMessage }.flatMap { it.fragments.asSequence() }
+            .filterIsInstance<Fragment.ToolSearch>().flatMap { it.results.asSequence() }
+            .map { it.url }.distinct().toList()
+    }
+    val liveResults by remember(liveMessage) {
+        androidx.compose.runtime.derivedStateOf {
+            liveMessage?.rev?.intValue
+            liveMessage?.fragments.orEmpty().filterIsInstance<Fragment.ToolSearch>()
+                .flatMap { it.results }.map { it.url }.distinct()
+        }
+    }
+    val citeNumbers = remember(archivedResults, liveResults) {
+        (archivedResults + liveResults).distinct().mapIndexed { index, url -> url to index + 1 }.toMap()
+    }
+    val citeIndexOf: (String) -> Int = remember(citeNumbers) { { citeNumbers[it] ?: 0 } }
+    val variants = MsgVariantState.indexById.toMap()
+    val thoughtStyle = MaterialTheme.typography.bodySmall
+    val responseStyle = MaterialTheme.typography.bodyMedium
+    val blockCache = remember(session.id) { ReplyBlockCache() }
+    val layoutMemo = remember(session, thoughtStyle, responseStyle, citeNumbers) { ReplyLayoutMemo() }
+    val menuTarget = MsgMenuRequest.target
+    val keepWholeReply = (menuTarget?.id?.takeIf { MsgMenuRequest.blocks?.let { it !is LazySelectionText } == true }
+        ?: BlockSelectState.wholeDocumentMessageId).takeIf { it != streamingMessageId }
+    val parentUsers = remember(session, sessionRevision, messages) {
+        messages.filter { it.role == Role.USER }.associateBy { it.id }
+    }
+    // For long histories, lay out the latest turns first and keep the visible row when prepending.
+    val lastDeferredId = remember(session.id) { messages.getOrNull(messages.size - 5)?.id }
+    var historyReady by remember(session.id) { mutableStateOf(lastDeferredId == null) }
+    val recentStart = if (historyReady || lastDeferredId == null) 0
+        else messages.indexOfFirst { it.id == lastDeferredId } + 1
+    val olderMessages = messages.subList(0, recentStart)
+    val recentMessages = messages.subList(recentStart, messages.size)
+    val rows by remember(sessionRevision, recentMessages, parentUsers, streamingMessageId, keepWholeReply, variants, layoutMemo, blockCache) {
+        // Watch historical revisions without making each update of the live reply rebuild the list.
+        androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.referentialEqualityPolicy()) {
+            conversationRows(recentMessages, parentUsers, streamingMessageId, keepWholeReply, variants, thoughtStyle, responseStyle, citeNumbers, blockCache, layoutMemo)
+        }
+    }
+    val thinkingStates = remember(session.id) { mutableMapOf<Long, MutableMap<Int, ThinkingState>>() }
+    LaunchedEffect(messages) {
+        if (thinkingStates.isNotEmpty()) {
+            thinkingStates.keys.retainAll(messages.mapTo(mutableSetOf()) { it.id })
+        }
+    }
+    val lastRowIndex by rememberUpdatedState(rows.lastIndex)
     // 打开会话时直接从末条起排，避免首帧从顶部再跳到底部
     val listState = remember(session.id) {
         androidx.compose.foundation.lazy.LazyListState(
-            firstVisibleItemIndex = messages.lastIndex.coerceAtLeast(0),
+            firstVisibleItemIndex = rows.lastIndex.coerceAtLeast(0),
             firstVisibleItemScrollOffset = 0,
         )
     }
-    val streaming = AppChat.streamingId == session.id
-    val streamingMessageId = session.currentMessageId.takeIf { streaming }
-    val versionKey = messages.sumOf { it.fragments.size * 31L + it.id } + messages.size
-    val scope = rememberCoroutineScope()
+    val latestMessages by rememberUpdatedState(messages)
+    val latestParentUsers by rememberUpdatedState(parentUsers)
+    LaunchedEffect(sessionRevision, olderMessages, streamingMessageId, keepWholeReply, variants, layoutMemo, blockCache) {
+        if (olderMessages.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
+        val prepared = ReplyLayoutMemo.prepareHistory(
+            olderMessages, latestParentUsers, streamingMessageId, keepWholeReply,
+            variants, thoughtStyle, responseStyle, citeNumbers, blockCache,
+        )
+        snapshotFlow { !listState.isScrollInProgress && !BlockSelectState.dragging }.first { it }
+        val index = listState.firstVisibleItemIndex
+        val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        val scrollOffset = listState.firstVisibleItemScrollOffset
+        val allMessages = latestMessages
+        layoutMemo.merge(prepared)
+        val fullRows = conversationRows(
+            allMessages, latestParentUsers, streamingMessageId, keepWholeReply,
+            variants, thoughtStyle, responseStyle, citeNumbers, blockCache, layoutMemo,
+        )
+        val anchorIndex = fullRows.indexOfFirst { it.key == anchor?.key }
+        historyReady = true
+        if (anchorIndex >= 0) listState.requestScrollToItem(anchorIndex, scrollOffset)
+    }
     val listDensity = LocalDensity.current
-    // 流式滚动状态：默认不追底；发送时把用户消息顶到上方并留白；越界显示下箭头/加载胶囊
-    var tracking by remember(session.id) { mutableStateOf(false) }
-    var overflowing by remember(session.id) { mutableStateOf(false) }
-    var lastAnchoredUserId by remember(session.id) { mutableStateOf<Long?>(null) }
-    val dragging by listState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(dragging) { if (dragging) tracking = false }
-    suspend fun stickToBottom() {
-        if (messages.isEmpty()) return
-        val last = messages.lastIndex
-        listState.scrollToItem(last)
+    var following by remember(session.id) { mutableStateOf(true) }
+    var latestRequest by remember(session.id) { mutableIntStateOf(1) }
+    var handledRequest by remember(session.id) { mutableIntStateOf(0) }
+    var lastRequestedReply by remember(session.id) { mutableStateOf<Long?>(null) }
+    val goToLatest = {
+        following = true
+        latestRequest += 1
+    }
+    LaunchedEffect(streamingMessageId) {
+        if (streamingMessageId != null && lastRequestedReply != streamingMessageId) {
+            lastRequestedReply = streamingMessageId
+            goToLatest()
+        }
+    }
+    fun tailDistance(): Float {
+        val last = lastRowIndex
+        if (last < 0 || !listState.canScrollForward) return 0f
         val info = listState.layoutInfo
-        val item = info.visibleItemsInfo.lastOrNull { it.index == last } ?: return
-        val overflow = item.offset + item.size - info.viewportEndOffset
-        if (overflow > 0) listState.scrollBy(overflow.toFloat())
+        val item = info.visibleItemsInfo.lastOrNull { it.index == last } ?: return Float.POSITIVE_INFINITY
+        return (item.offset + item.size + info.afterContentPadding - info.viewportEndOffset).toFloat()
     }
-    LaunchedEffect(session.id) { if (!streaming) stickToBottom() }
-    // 越界检测：只看消息末条，忽略尾部留白
-    LaunchedEffect(listState, messages.size, streaming) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val last = messages.lastIndex
-            if (last < 0) false else {
-                val item = info.visibleItemsInfo.lastOrNull { it.index == last }
-                item == null || item.offset + item.size > info.viewportEndOffset + 8
-            }
-        }.collect { overflowing = it }
-    }
-    // 发送后：把新用户消息顶到列表上方，下面留白；不自动追底
-    LaunchedEffect(streaming, messages.size) {
-        if (streaming) {
-            val idx = messages.indexOfLast { it.role == Role.USER }
-            if (idx >= 0) {
-                val uid = messages[idx].id
-                if (uid != lastAnchoredUserId) {
-                    lastAnchoredUserId = uid
-                    tracking = false
-                    withFrameNanos { }
-                    listState.animateScrollToItem(idx, scrollOffset = 0)
+    val hasOlderHistory by rememberUpdatedState(recentStart > 0)
+    val readingScroll = remember(listState, listDensity) {
+        val resumeDistance = with(listDensity) { 24.dp.toPx() }
+        object : NestedScrollConnection {
+            private var returningToLatest = false
+            private var previousIndex = 0
+            private var previousOffset = 0
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    previousIndex = listState.firstVisibleItemIndex
+                    previousOffset = listState.firstVisibleItemScrollOffset
+                    if (available.y > 0f) {
+                        returningToLatest = false
+                        if (listState.canScrollBackward || hasOlderHistory) following = false
+                    }
                 }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    val outerMovedTowardEnd = listState.firstVisibleItemIndex > previousIndex ||
+                        (listState.firstVisibleItemIndex == previousIndex && listState.firstVisibleItemScrollOffset > previousOffset)
+                    if ((consumed.y < 0f && outerMovedTowardEnd) || (available.y < 0f && !listState.canScrollForward)) {
+                        returningToLatest = true
+                        if (tailDistance() <= resumeDistance) following = true
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (returningToLatest && tailDistance() <= resumeDistance) following = true
+                returningToLatest = false
+                return Velocity.Zero
             }
         }
     }
-    // 点击胶囊后的平滑跟踪：目标=末条底部上方留 gap，速度做加速度限幅，避免逐行生成时“猛冲-停顿”。
-    LaunchedEffect(tracking, streaming) {
-        if (!tracking) return@LaunchedEffect
-        val maxV = with(listDensity) { 9.dp.toPx() }
-        val accel = with(listDensity) { 1.4.dp.toPx() }
-        val gap = with(listDensity) { 10.dp.toPx() }
-        var velocity = 0f
-        var lastFrame = 0L
-        while (tracking) {
+    val isGenerating by rememberUpdatedState(streaming)
+    LaunchedEffect(following, latestRequest, listDensity, streaming) {
+        if (!following) return@LaunchedEffect
+        val motion = TailScrollMotion(listDensity.density)
+        val motionScale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+        if (handledRequest != latestRequest) {
+            handledRequest = latestRequest
+            withFrameNanos { }
+            val layout = listState.layoutInfo
+            if (following && lastRowIndex >= 0 && tailDistance() > layout.viewportSize.height) {
+                listState.scrollToItem(lastRowIndex)
+                // A live response occupies a single row that can be taller than the viewport.
+                val inLastRow = tailDistance()
+                if (following && inLastRow.isFinite() && inLastRow > 0f) listState.scrollBy(inLastRow)
+            }
+        }
+        while (following) {
+            if (tailDistance() < 1f) {
+                if (!isGenerating) break
+                snapshotFlow { !following || !isGenerating || tailDistance() >= 1f }.first { it }
+                motion.reset()
+                continue
+            }
             val now = withFrameNanos { it }
-            if (lastFrame == 0L) lastFrame = now
-            val dt = ((now - lastFrame) / 16_666_667f).coerceIn(0.5f, 2.0f)
-            lastFrame = now
-            val last = messages.lastIndex
-            if (last < 0) {
-                tracking = false
-                break
+            if (!following) break
+            val remaining = tailDistance()
+            if (remaining < 1f) continue
+            if (motionScale == 0f && !remaining.isFinite()) {
+                listState.scrollToItem(lastRowIndex)
+                continue
             }
-            val info = listState.layoutInfo
-            val item = info.visibleItemsInfo.lastOrNull { it.index == last }
-            // error>0 表示末条底部仍在视口下方（包含留白 gap），需要继续向下滚。
-            val error = if (item == null) maxV
-            else (item.offset + item.size - info.viewportEndOffset).toFloat() + gap
-            val desired = (error * 0.16f).coerceIn(-maxV, maxV)
-            velocity += (desired - velocity).coerceIn(-accel * dt, accel * dt)
-            if (kotlin.math.abs(velocity) > 0.05f) {
-                listState.scrollBy(velocity * dt)
-            }
-            if (!streaming && kotlin.math.abs(error) < 0.5f && kotlin.math.abs(velocity) < 0.2f) {
-                tracking = false
-            }
+            val step = if (motionScale == 0f) remaining else motion.step(remaining, now)
+            if (step != 0f) listState.scrollBy(step)
         }
     }
-    val tailSpace = (LocalConfiguration.current.screenHeightDp * 0.52f).dp
-    val showCapsule = overflowing && !tracking
-    // 项1：会话内来源表（正文小数字 chips 与「搜索结果」弹层序号同源=官方 s_041）
-    val sessionResults = remember(versionKey) {
-        messages.asSequence().flatMap { it.fragments.asSequence() }
-            .filterIsInstance<Fragment.ToolSearch>()
-            .flatMap { it.results.asSequence() }.distinctBy { it.url }.toList()
-    }
-    val citeIndexOf: (String) -> Int = { url ->
-        sessionResults.indexOfFirst { it.url == url } + 1
-    }
+    val showCapsule = listState.canScrollForward && !following
     Box(modifier) {
         // #248：选态下滚动开始→自动隐藏菜单（选区保持，140/110ms 同款动画由 visible 驱动）
         LaunchedEffect(listState) {
@@ -2007,35 +2113,61 @@ private fun MessageList(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                            if (e.changes.any { it.pressed }) tracking = false
-                        }
-                    }
-                },
+            modifier = Modifier.fillMaxSize().nestedScroll(readingScroll),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(messages, key = { it.id }) { m ->
+            itemsIndexed(
+                rows, key = { _, row -> row.key },
+                contentType = { _, row -> row.section?.let { it.blocks.isNotEmpty() } ?: row.message.role },
+            ) { index, row ->
+                val m = row.message
                 val sharing = selectedGroups != null
                 val groupId = messageGroupIds[m.id]
                 val toggleShareGroup by rememberUpdatedState(onToggleShareGroup)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    if (sharing) {
-                        if (groupId == null) {
-                            Spacer(Modifier.width(48.dp))
-                        } else {
+                val rowModifier = Modifier.fillMaxWidth().then(
+                    if (row.first && (index > 0 || recentStart > 0)) Modifier.padding(top = 10.dp) else Modifier,
+                )
+                Box(rowModifier) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        if (sharing) Spacer(Modifier.width(48.dp))
+                        Box(Modifier.weight(1f)) {
+                            MessageRow(
+                                m,
+                                streaming = m.id == streamingMessageId,
+                                isLast = m.id == messages.lastOrNull()?.id,
+                                citeIndexOf = citeIndexOf,
+                                parentUser = parentUsers[m.parentId],
+                                longReply = row.layout,
+                                section = row.section,
+                                thinkingState = { fragment ->
+                                    thinkingStates.getOrPut(m.id) { mutableMapOf() }
+                                        .getOrPut(fragment) { ThinkingState() }
+                                },
+                                sharing = sharing,
+                                onShare = groupId?.let { id -> { onEnterShareMode(id) } },
+                                onReadingLayoutChange = { following = false },
+                            )
+                            if (sharing) {
+                                Box(Modifier.matchParentSize().pointerInput(groupId) {
+                                    detectTapGestures { if (groupId != null) toggleShareGroup(groupId) }
+                                })
+                            }
+                        }
+                    }
+                    if (sharing && groupId != null) {
+                        val showCheckbox by remember(index, row.first, listState) {
+                            androidx.compose.runtime.derivedStateOf {
+                                row.first || listState.firstVisibleItemIndex == index
+                            }
+                        }
+                        if (showCheckbox) Box(Modifier.matchParentSize()) {
                             ShareMessageCheckbox(
                                 checked = groupId in selectedGroups.orEmpty(),
                                 label = if (m.role == Role.USER) "提问所属问答组" else "回答所属问答组",
                                 onToggle = { onToggleShareGroup(groupId) },
-                                modifier = Modifier.offset {
+                                modifier = Modifier.align(Alignment.TopStart).offset {
                                     val layout = listState.layoutInfo
-                                    val item = layout.visibleItemsInfo.firstOrNull { it.key == m.id }
+                                    val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
                                     val y = if (item == null) 0 else (layout.viewportStartOffset - item.offset)
                                         .coerceIn(0, (item.size - 48.dp.roundToPx()).coerceAtLeast(0))
                                     IntOffset(0, y)
@@ -2043,28 +2175,10 @@ private fun MessageList(
                             )
                         }
                     }
-                    Box(Modifier.weight(1f)) {
-                        MessageRow(
-                            m,
-                            streaming = m.id == streamingMessageId,
-                            isLast = m.id == messages.lastOrNull()?.id,
-                            citeIndexOf = citeIndexOf,
-                            sessionResults = sessionResults,
-                            sharing = sharing,
-                            onShare = groupId?.let { id -> { onEnterShareMode(id) } },
-                        )
-                        if (sharing) {
-                            Box(Modifier.matchParentSize().pointerInput(groupId) {
-                                detectTapGestures { if (groupId != null) toggleShareGroup(groupId) }
-                            })
-                        }
-                    }
                 }
             }
-            if (streaming) {
-                item(key = "tail-space") { Spacer(Modifier.height(tailSpace)) }
-            }
         }
+        LongReplyMenu(rows, messageGroupIds, onEnterShareMode)
         AnimatedVisibility(
             visible = showCapsule && selectedGroups == null,
             modifier = Modifier
@@ -2079,33 +2193,34 @@ private fun MessageList(
                 shadowElevation = 5.dp,
                 tonalElevation = 0.dp,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = {
-                            if (streaming) {
-                                tracking = true
-                            } else {
-                                scope.launch { stickToBottom() }
-                            }
-                        },
-                        // 消费长按，避免松手时当成点按跳到最后一条。
-                        onLongClick = {},
-                    ),
+                    .clickable(onClick = goToLatest)
+                    .semantics { contentDescription = "回到最新消息" },
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (streaming) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            strokeWidth = 1.8.dp,
-                        )
-                    } else {
-                        Text("↓", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    cn.funthrive.gravbit.ui.icons.IconLine.IcChevronLeft(
+                        Modifier.size(19.dp).graphicsLayer { rotationZ = -90f },
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LongReplyMenu(
+    rows: List<ConversationRow>,
+    messageGroupIds: Map<Long, Long>,
+    onEnterShareMode: (Long) -> Unit,
+) {
+    val target = MsgMenuRequest.target ?: return
+    if (rows.none { it.message === target && it.layout != null }) return
+    MessageMenu(
+        target, isUser = false,
+        onShare = messageGroupIds[target.id]?.let { groupId -> { onEnterShareMode(groupId) } },
+    )
 }
 
 @Composable
@@ -2135,9 +2250,13 @@ private fun MessageRow(
     streaming: Boolean,
     isLast: Boolean,
     citeIndexOf: (String) -> Int = { 0 },
-    sessionResults: List<SearchResult> = emptyList(),
+    parentUser: ChatMessage? = null,
+    longReply: LongReplyLayout? = null,
+    section: ReplySection? = null,
+    thinkingState: (Int) -> ThinkingState,
     sharing: Boolean,
     onShare: (() -> Unit)?,
+    onReadingLayoutChange: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -2323,58 +2442,82 @@ private fun MessageRow(
     }
 
     // R6-2：读 rev 订阅流式修订（不读则 keyed item 永不重组=整段落地观感的真凶）
-    @Suppress("UNUSED_VARIABLE") val revTick = m.rev.intValue
-    // R11：消息级来源（角标编号=搜索结果序号，与「N 个网页」弹层同源；仅供本消息解析使用）
-    val msgResults = m.fragments.filterIsInstance<Fragment.ToolSearch>().flatMap { it.results }.distinctBy { it.url }
-    val msgCites = m.fragments.filterIsInstance<Fragment.Response>().flatMap { it.citations }.distinctBy { it.url }
-    // #137 D1：resolver 只依赖结果数量；缓存后 MarkdownText 的 remember 才能命中。
-    val citeResolver: (Int) -> String? = remember(msgResults.size) {
-        { n -> if (n in 1..msgResults.size) n.toString() else null }
+    val revTick = m.rev.intValue
+    val fragments = longReply?.fragments ?: m.fragments
+    val generating = streaming && m.status == MsgStatus.WIP
+    val appending = generating && !AppChat.recoveringAnswer
+    val thinking = if (longReply != null) longReply.thinking else remember(m, revTick, generating) {
+        thinkingOverview(fragments, generating)
     }
-    val parentUser = AppChat.activeSession()?.messages?.firstOrNull { it.id == m.parentId }
-    val varA = parentUser?.let { pu -> pu.variants.getOrNull(MsgVariantState.current(pu))?.a }
+    val msgResults = longReply?.results ?: remember(m, revTick) {
+        fragments.filterIsInstance<Fragment.ToolSearch>().flatMap { it.results }.distinctBy { it.url }
+    }
+    val inlineCites = if (longReply == null) remember(m, revTick) {
+        fragments.filterIsInstance<Fragment.Response>().flatMap { it.citations }.distinctBy { it.url }
+    } else emptyList()
+    val citeResolver: (Int) -> String? = longReply?.citeResolver ?: remember(msgResults.size) {
+        ConversationCitationResolver(msgResults.size)
+    }
     val thoughtStyle = MaterialTheme.typography.bodySmall
     val responseStyle = MaterialTheme.typography.bodyMedium
     val renderedFragments = HashMap<Int, List<ResponseBlock>>()
-    for ((index, fragment) in m.fragments.withIndex()) {
-        when (fragment) {
-            is Fragment.Think -> if (fragment.content.isNotBlank()) {
-                renderedFragments[index] = key(index) { prepareResponseBlocks(fragment.content, thoughtStyle) }
-            }
-            is Fragment.Response -> if (fragment.content.isNotBlank()) {
-                renderedFragments[index] = key(index) {
-                    val cites = fragment.citations.mapIndexed { i, citation ->
-                        (fragment.citePositions.getOrNull(i) ?: Int.MAX_VALUE) to
-                            (citeIndexOf(citation.url).takeIf { it > 0 }?.toString() ?: (i + 1).toString())
-                    }
-                    prepareResponseBlocks(varA ?: fragment.content, responseStyle, cites, citeResolver)
-                }
-            }
-            else -> Unit
+    val selectionPlan = if (longReply != null) {
+        if (section != null && fragments.getOrNull(section.fragmentIndex) is Fragment.Response) {
+            renderedFragments[section.fragmentIndex] = remember(longReply, section) { longReply.prepare(section) }
         }
-    }
-    val selectionPlan = remember(m.id, revTick, renderedFragments) {
-        assistantSelectionPlan(
-            m,
-            renderedFragments.mapValues { (_, blocks) -> blocks.mapNotNull { it.selectionText } },
+        AssistantSelectionPlan(
+            longReply.selectionText,
+            if (section == null) emptyMap() else mapOf(section.fragmentIndex to section.selectionStart),
         )
+    } else {
+        val varA = parentUser?.let { pu -> pu.variants.getOrNull(MsgVariantState.current(pu))?.a }
+        for ((index, fragment) in fragments.withIndex()) {
+            when (fragment) {
+                is Fragment.Think -> if (fragment.content.isNotBlank()) {
+                    renderedFragments[index] = key(index) {
+                        prepareResponseBlocks(fragment.content, thoughtStyle, appendStream = fragment.appendStream.takeIf { appending })
+                    }
+                }
+                is Fragment.Response -> if (fragment.content.isNotBlank()) {
+                    renderedFragments[index] = key(index) {
+                        val cites = fragment.citations.mapIndexed { i, citation ->
+                            (fragment.citePositions.getOrNull(i) ?: Int.MAX_VALUE) to
+                                (citeIndexOf(citation.url).takeIf { it > 0 }?.toString() ?: (i + 1).toString())
+                        }
+                        prepareResponseBlocks(
+                            varA ?: fragment.content, responseStyle, cites, citeResolver,
+                            appendStream = fragment.appendStream.takeIf { appending && varA == null },
+                        )
+                    }
+                }
+                else -> Unit
+            }
+        }
+        remember(m.id, revTick, renderedFragments) {
+            assistantSelectionPlan(
+                m,
+                renderedFragments.mapValues { (_, blocks) -> blocks.mapNotNull { it.selectionText } },
+            )
+        }
     }
     fun showCitation(n: Int) {
         val result = msgResults.getOrNull(n - 1)
-        val citation = msgCites.getOrNull(n - 1)
+        val citation = if (result == null) (longReply?.citations ?: inlineCites).getOrNull(n - 1) else null
         when {
             result != null -> SourcePanelState.show(n, result.title, result.siteName, result.url, result.snippet)
             citation != null -> SourcePanelState.show(n, citation.title, null, citation.url, citation.citedText)
         }
     }
-    LaunchedEffect(m.id, selectionPlan.blocks, BlockSelectState.msgId == m.id) {
-        BlockSelectState.updateDocument(m.id, selectionPlan.blocks)
+    if (longReply == null || section != null) {
+        LaunchedEffect(m.id, longReply ?: selectionPlan.blocks, BlockSelectState.msgId == m.id) {
+            BlockSelectState.updateDocument(m.id, selectionPlan.blocks)
+        }
     }
     Column(
         modifier = Modifier.fillMaxWidth().conversationTextGestures(
             m.id,
             selectionPlan.blocks,
-            enabled = !sharing,
+            enabled = !sharing && (longReply == null || section != null),
             onCitationTap = ::showCitation,
             onLongPress = { hit, root ->
                 MsgMenuRequest.open(
@@ -2386,22 +2529,36 @@ private fun MessageRow(
         ),
         horizontalAlignment = Alignment.Start,
     ) {
-        for ((idx, f) in m.fragments.withIndex()) {
+        val indices = if (longReply == null) fragments.indices
+            else section?.let { it.fragmentIndex..it.fragmentIndex } ?: IntRange.EMPTY
+        for (idx in indices) {
+            val f = fragments.getOrNull(idx) ?: continue
             when (f) {
                 is Fragment.Think -> {
-                    // R13：标题行即时出现（空内容也显示）；仅尾块处于流式展开态，之前的思考块完成即收起
-                    val tailStreaming = streaming && m.status == MsgStatus.WIP &&
-                        idx == m.fragments.lastIndex && f.elapsedSecs == null
-                    if (f.content.isNotBlank() || tailStreaming) {
+                    // The stream determines the section label and formula preview.
+                    val tailStreaming = appending && f.elapsedSecs == null
+                    if (thinking != null && (f.content.isNotBlank() || tailStreaming)) {
                         val blocks = renderedFragments[idx].orEmpty()
+                        val selectableBlocks = section?.selectableBlocks ?: blocks.count { it.selectionText != null }
+                        val sectionState = thinkingState(idx)
                         key(idx) {
                             ThinkBlock(
-                                f, streaming = tailStreaming,
-                                blocks = blocks,
-                                selectionBinding = if (!sharing && blocks.any { it.selectionText != null }) {
+                                state = sectionState,
+                                disclosure = if (idx == thinking.firstIndex) sectionState else thinkingState(thinking.firstIndex),
+                                heading = thinking.takeIf { idx == it.firstIndex },
+                                defaultOpen = generating || m.stopRequested,
+                                streaming = tailStreaming,
+                                selectableBlocks = selectableBlocks,
+                                onReadingLayoutChange = onReadingLayoutChange,
+                                sectionSelectionOffsets = section?.selectionOffsets,
+                                selectionBinding = if (!sharing && selectableBlocks > 0) {
                                     TextSelectionBinding(m.id, selectionPlan.startFor(idx))
                                 } else null,
-                            )
+                            ) {
+                                if (longReply != null && section != null) {
+                                    remember(longReply, section) { longReply.prepareForViewport(section) }
+                                } else blocks
+                            }
                         }
                     }
                 }
@@ -2416,10 +2573,16 @@ private fun MessageRow(
                             ResponseBody(
                                 blocks,
                                 responseStyle,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(
+                                    start = 14.dp, end = 14.dp,
+                                    top = if (section == null || section.blockStart == 0) 10.dp else 0.dp,
+                                    bottom = if (section == null || section.lastBlock) 10.dp else 0.dp,
+                                ),
                                 selectionBinding = if (sharing) null else TextSelectionBinding(m.id, selectionPlan.startFor(idx)),
-                                streaming = m.status == MsgStatus.WIP,
+                                streaming = appending,
                                 citeResolver = citeResolver,
+                                continuesPreviousBlock = section != null && section.blockStart > 0,
+                                paragraphContinuations = section?.paragraphContinuations.orEmpty(),
                             )
                         }
                     }
@@ -2457,69 +2620,71 @@ private fun MessageRow(
                 is Fragment.ReadLink -> {}
             }
         }
-        // 项1 官方 s_046：一条回答末尾=单个「N 个网页」胶囊（N=本次搜索返回结果总数），非逐引用计数
-        if (msgResults.isNotEmpty() || msgCites.isNotEmpty()) {
-            CitationCapsule(msgCites, msgResults)
-        }
-        if (streaming && m.status == MsgStatus.WIP && AppChat.recoveringAnswer) {
+        if (longReply == null || section == null) {
+            val msgCites = longReply?.citations ?: inlineCites
+            // 项1 官方 s_046：一条回答末尾=单个「N 个网页」胶囊（N=本次搜索返回结果总数），非逐引用计数
+            if (msgResults.isNotEmpty() || msgCites.isNotEmpty()) {
+                CitationCapsule(msgCites, msgResults)
+            }
+            if (streaming && m.status == MsgStatus.WIP && AppChat.recoveringAnswer) {
+                Text(
+                    "正在同步回答",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            } else if (streaming && m.status == MsgStatus.WIP) {
+                BusyMark(modifier = Modifier.padding(top = 6.dp).size(16.dp))
+            }
+            if (!streaming && m.status == MsgStatus.INCOMPLETE) {
+                Text(
+                    if (m.stopRequested) "已停止" else "回答未完成",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            // #124：每条 assistant 消息尾部 AI 生成标识（流式/停止/重新生成后均保留）
             Text(
-                "正在同步回答",
+                "内容由 AI 生成，仅供参考",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.padding(top = 6.dp),
             )
-        } else if (streaming && m.status == MsgStatus.WIP) {
-            BusyMark(modifier = Modifier.padding(top = 6.dp).size(16.dp))
-        }
-        if (!streaming && m.status == MsgStatus.INCOMPLETE) {
-            Text(
-                if (m.stopRequested) "已停止" else "回答未完成",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        // #124：每条 assistant 消息尾部 AI 生成标识（流式/停止/重新生成后均保留）
-        Text(
-            "内容由 AI 生成，仅供参考",
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        // 操作行：复制 / 重新生成（最后一条且非流式）
-        if (!sharing) MessageMenu(m, isUser = false, onShare = onShare)
-        if (!sharing && !streaming && isLast) {
-            // R9-3(f_002)：复制/赞/踩/朗读/分享 左排，重新生成居最右大间隔分离
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionIcon("复制", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
-                    clipboard.setText(AnnotatedString(ChatSanitize.sanitize(Archive.replyText(m))))
-                    GravitToast.show("已复制")
-                }
-                // 属主令：赞/踩移除（图标+toast 全删）
-                ActionIcon("朗读", {
-                    if (TtsState.speaking) {
-                        cn.funthrive.gravbit.ui.icons.IconLine.IcVoiceBars(Modifier.size(18.dp))
-                    } else {
-                        cn.funthrive.gravbit.ui.icons.IconLine.IcSpeaker(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 操作行：复制 / 重新生成（最后一条且非流式）
+            if (!sharing && longReply == null) MessageMenu(m, isUser = false, onShare = onShare)
+            if (!sharing && !streaming && isLast) {
+                // R9-3(f_002)：复制/赞/踩/朗读/分享 左排，重新生成居最右大间隔分离
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ActionIcon("复制", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                        clipboard.setText(AnnotatedString(ChatSanitize.sanitize(Archive.replyText(m))))
+                        GravitToast.show("已复制")
                     }
-                }) {
-                    if (TtsState.speaking) {
-                        TtsHelper.stop()
-                    } else {
-                        TtsHelper.speak(context, ChatSanitize.sanitize(Archive.replyText(m)))
+                    // 属主令：赞/踩移除（图标+toast 全删）
+                    ActionIcon("朗读", {
+                        if (TtsState.speaking) {
+                            cn.funthrive.gravbit.ui.icons.IconLine.IcVoiceBars(Modifier.size(18.dp))
+                        } else {
+                            cn.funthrive.gravbit.ui.icons.IconLine.IcSpeaker(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }) {
+                        if (TtsState.speaking) {
+                            TtsHelper.stop()
+                        } else {
+                            TtsHelper.speak(context, ChatSanitize.sanitize(Archive.replyText(m)))
+                        }
                     }
-                }
-                if (onShare != null) {
-                    ActionIcon("分享", { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(17.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = onShare)
-                }
-                Spacer(Modifier.weight(1f))
-                val canRegen = m.status == MsgStatus.FINISHED || m.status == MsgStatus.INCOMPLETE || m.status == MsgStatus.FAILED
-                if (canRegen) {
-                    ActionIcon("重新生成", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }, size = 36.dp) {
-                        // R9-3 替换语义：regenerate=移除原回答+原位重生成（R16-2：不新增用户气泡/不二次发送）
-                        AppChat.regenerate(m.id, SettingsStore.model, SettingsStore.thinking, SettingsStore.search)
-                        GravitToast.show("已重新生成")
+                    if (onShare != null) {
+                        ActionIcon("分享", { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(17.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = onShare)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    val canRegen = m.status == MsgStatus.FINISHED || m.status == MsgStatus.INCOMPLETE || m.status == MsgStatus.FAILED
+                    if (canRegen) {
+                        ActionIcon("重新生成", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }, size = 36.dp) {
+                            // R9-3 替换语义：regenerate=移除原回答+原位重生成（R16-2：不新增用户气泡/不二次发送）
+                            AppChat.regenerate(m.id, SettingsStore.model, SettingsStore.thinking, SettingsStore.search)
+                        }
                     }
                 }
             }
@@ -2527,31 +2692,38 @@ private fun MessageRow(
     }
 }
 
+private class ThinkingState {
+    var manualOpen by mutableStateOf<Boolean?>(null)
+    var following by mutableStateOf(true)
+    val scroll by lazy(LazyThreadSafetyMode.NONE) { LazyListState() }
+}
+
 @Composable
 private fun ThinkBlock(
-    f: Fragment.Think,
-    blocks: List<ResponseBlock>,
+    state: ThinkingState,
+    disclosure: ThinkingState,
+    heading: ThinkingOverview?,
+    selectableBlocks: Int,
+    onReadingLayoutChange: () -> Unit,
+    defaultOpen: Boolean,
     streaming: Boolean = false,
+    sectionSelectionOffsets: IntArray? = null,
     selectionBinding: TextSelectionBinding? = null,
+    blocks: @Composable () -> List<ResponseBlock>,
 ) {
     val messageId = selectionBinding?.messageId
-    val selectableBlocks = blocks.count { it.selectionText != null }
-    var open by rememberSaveable { mutableStateOf(streaming || !SettingsStore.thinkAutoCollapse) }
-    var touched by rememberSaveable { mutableStateOf(false) }
-    // R49（#043）：流式期展开；结束后按「思考内容自动折叠」设置收起/保持展开；手动操作后不再覆盖
-    LaunchedEffect(streaming, cn.funthrive.gravbit.data.SettingsStore.thinkAutoCollapse) {
-        if (!touched) {
-            val keepOpen = streaming || !cn.funthrive.gravbit.data.SettingsStore.thinkAutoCollapse
-            if (open && !keepOpen && messageId != null && BlockSelectState.msgId == messageId &&
-                BlockSelectState.startBlock < selectionBinding.blockIndex + selectableBlocks &&
-                selectionBinding.blockIndex <= BlockSelectState.endBlock
-            ) BlockSelectState.close()
-            open = keepOpen
-        }
+    val open = disclosure.manualOpen ?: (defaultOpen || !SettingsStore.thinkAutoCollapse)
+    val wasOpen = remember { mutableStateOf(open) }
+    LaunchedEffect(open) {
+        if (wasOpen.value && !open && messageId != null && BlockSelectState.msgId == messageId &&
+            BlockSelectState.startBlock < selectionBinding.blockIndex + selectableBlocks &&
+            selectionBinding.blockIndex <= BlockSelectState.endBlock
+        ) BlockSelectState.close()
+        wasOpen.value = open
     }
     Column {
         // R6-4 官方形态：折叠=「已思考（用时 X 秒）」灰字+细 chevron 旋转；展开=缓动（禁硬切）
-        Row(
+        if (heading != null) Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(SafeRoundedShape(10.dp))
@@ -2560,14 +2732,14 @@ private fun ThinkBlock(
                     indication = null,
                 ) {
                     if (messageId != null && BlockSelectState.msgId == messageId) BlockSelectState.close()
-                    touched = true
-                    open = !open
+                    onReadingLayoutChange()
+                    disclosure.manualOpen = !open
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Text(
-                if (streaming && f.elapsedSecs == null) "正在思考"
-                else "已思考" + (f.elapsedSecs?.let { "用时 ${it} 秒" } ?: ""),
+                if (heading.active) "正在思考"
+                else "已思考" + (heading.elapsedSeconds?.let { "用时 ${it} 秒" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2577,51 +2749,129 @@ private fun ThinkBlock(
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = open,
-            enter = androidx.compose.animation.expandVertically(tween(220)) + androidx.compose.animation.fadeIn(tween(200)),
-            exit = androidx.compose.animation.shrinkVertically(tween(180)) + androidx.compose.animation.fadeOut(tween(140)),
+            enter = expandVertically(tween(180)),
+            exit = shrinkVertically(tween(160)),
         ) {
             // R13 官方 v1_20：超长思考=块内滚动+顶缘渐隐；标题行固定不滚
             val maxH = (LocalConfiguration.current.screenHeightDp / 3f).dp
-            val thinkScroll = rememberScrollState()
-            val tailTolerance = with(LocalDensity.current) { 8.dp.roundToPx() }
-            LaunchedEffect(streaming, open, tailTolerance) {
-                if (!streaming || !open) return@LaunchedEffect
-                // Chunk arrival is faster than a scroll animation. Follow measured layout bounds
-                // only while the viewport is at the tail, leaving manual reading in place.
-                var previousEnd = thinkScroll.maxValue
-                snapshotFlow { thinkScroll.maxValue }.collect { end ->
-                    if (end == Int.MAX_VALUE) return@collect
-                    val followsTail = previousEnd == Int.MAX_VALUE || previousEnd - thinkScroll.value <= tailTolerance
-                    if (end > thinkScroll.value && followsTail && !thinkScroll.isScrollInProgress) {
-                        thinkScroll.scrollTo(end)
+            val density = LocalDensity.current
+            val fadeDistance = with(density) { 18.dp.toPx() }
+            val textBlocks = blocks()
+            val thinkScroll = state.scroll
+            var dragging by remember(thinkScroll) { mutableStateOf(false) }
+            val pauseConversationFollow by rememberUpdatedState(onReadingLayoutChange)
+            LaunchedEffect(thinkScroll) {
+                thinkScroll.interactionSource.interactions.collect { interaction ->
+                    when (interaction) {
+                        is DragInteraction.Start -> {
+                            dragging = true
+                            pauseConversationFollow()
+                        }
+                        is DragInteraction.Stop, is DragInteraction.Cancel -> dragging = false
+                        else -> Unit
                     }
-                    previousEnd = end
                 }
             }
+            fun tailDistance(): Float {
+                if (!thinkScroll.canScrollForward) return 0f
+                val layout = thinkScroll.layoutInfo
+                val last = layout.visibleItemsInfo.lastOrNull() ?: return 0f
+                if (last.index != layout.totalItemsCount - 1) return Float.POSITIVE_INFINITY
+                return (last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset).toFloat()
+            }
+            val readingScroll = remember(state, density) {
+                val resumeDistance = with(density) { 24.dp.toPx() }
+                object : NestedScrollConnection {
+                    private var towardTail = false
+
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                            towardTail = available.y < 0f
+                            if (!towardTail && thinkScroll.canScrollBackward) state.following = false
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (source == NestedScrollSource.UserInput && towardTail && tailDistance() <= resumeDistance) {
+                            state.following = true
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        if (towardTail && tailDistance() <= resumeDistance) state.following = true
+                        towardTail = false
+                        return Velocity.Zero
+                    }
+                }
+            }
+            LaunchedEffect(streaming, open, state.following, dragging, density) {
+                if (!streaming || !open || !state.following || dragging) return@LaunchedEffect
+                val motion = TailScrollMotion(density.density)
+                val motionScale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+                while (state.following && !dragging) {
+                    if (tailDistance() < 1f || thinkScroll.isScrollInProgress) {
+                        snapshotFlow { !thinkScroll.isScrollInProgress && tailDistance() >= 1f }.first { it }
+                        motion.reset()
+                        continue
+                    }
+                    val frame = withFrameNanos { it }
+                    if (!state.following || dragging) break
+                    if (thinkScroll.isScrollInProgress) continue
+                    val remaining = tailDistance()
+                    if (remaining < 1f) continue
+                    if (motionScale == 0f && !remaining.isFinite()) {
+                        thinkScroll.scrollToItem(thinkScroll.layoutInfo.totalItemsCount - 1)
+                        continue
+                    }
+                    val step = if (motionScale == 0f) remaining else motion.step(remaining, frame)
+                    if (step != 0f) thinkScroll.scrollBy(step)
+                }
+            }
+            val selectionIndices = sectionSelectionOffsets ?: remember(textBlocks) {
+                var next = 0
+                IntArray(textBlocks.size) { index ->
+                    next.also { if (textBlocks[index].selectionText != null) next++ }
+                }
+            }
+            val thoughtStyle = MaterialTheme.typography.bodySmall
             Box(Modifier.fillMaxWidth().heightIn(max = maxH)) {
-                Box(Modifier.fillMaxWidth().verticalScroll(thinkScroll)) {
-                    ResponseBody(
-                        blocks,
-                        MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.fillMaxWidth().padding(start = 26.dp, end = 10.dp, top = 2.dp, bottom = 6.dp),
-                        selectionBinding = selectionBinding.takeIf { open },
-                        streaming = streaming,
-                    )
-                    // 等正文完成布局再绘制竖线，公式和表格的子布局不支持固有尺寸测量。
-                    Box(Modifier.matchParentSize().padding(start = 14.dp)) {
-                        Box(
-                            Modifier
-                                .width(2.dp)
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)),
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().nestedScroll(readingScroll)
+                        .semantics { isTraversalGroup = true },
+                    state = thinkScroll,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 26.dp, end = 10.dp, top = 2.dp, bottom = 6.dp),
+                ) {
+                    items(textBlocks.size, key = { it }) { index ->
+                        ResponseBlockContent(
+                            textBlocks[index], thoughtStyle,
+                            separated = index > 0,
+                            selectionBinding = selectionBinding?.takeIf { open }?.let {
+                                it.copy(blockIndex = it.blockIndex + selectionIndices[index])
+                            },
+                            streaming = streaming,
+                            revealNewText = streaming && index == textBlocks.lastIndex,
                         )
                     }
+                }
+                Box(Modifier.matchParentSize().padding(start = 14.dp)) {
+                    Box(Modifier.width(2.dp).fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)))
                 }
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .height(18.dp)
+                        .graphicsLayer {
+                            val hidden = when {
+                                !thinkScroll.canScrollBackward -> 0f
+                                thinkScroll.firstVisibleItemIndex == 0 -> thinkScroll.firstVisibleItemScrollOffset.toFloat()
+                                else -> fadeDistance
+                            }
+                            alpha = (hidden / fadeDistance).coerceIn(0f, 1f)
+                        }
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
                                 listOf(
@@ -2664,21 +2914,23 @@ private fun SearchBlock(f: Fragment.ToolSearch) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (f.results.isNotEmpty()) {
                 Spacer(Modifier.width(6.dp))
-                FaviconStack(f.results.map { it.url }, size = 14.dp)
+                FaviconStack(f.results, size = 14.dp)
             }
         }
     }
-    if (showSheet) SearchResultsSheet(f.results, emptyList(), onDismiss = { showSheet = false })
+    if (showSheet) SearchResultsSheet(f.results, onDismiss = { showSheet = false })
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CitationCapsule(citations: List<Citation>, results: List<SearchResult>) {
     var expand by remember { mutableStateOf(false) }
-    val distinct = citations.distinctBy { it.url }
-    if (distinct.isEmpty() && results.isEmpty()) return
-    val count = if (results.isNotEmpty()) results.size else distinct.size
-    val urls = if (results.isNotEmpty()) results.map { it.url } else distinct.map { it.url }
+    val rows = results.ifEmpty {
+        citations.distinctBy { it.url }.map {
+            SearchResult(it.url, it.title ?: it.url, it.citedText, null, null)
+        }
+    }
+    if (rows.isEmpty()) return
     // 项1 官方 s_046：末尾「N 个网页」=三枚 favicon 叠放+数量，白底细描边胶囊；点击→「搜索结果」弹层
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2690,23 +2942,20 @@ private fun CitationCapsule(citations: List<Citation>, results: List<SearchResul
             .clickable { expand = true }
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        FaviconStack(urls, size = 17.dp)
+        FaviconStack(rows, size = 17.dp)
         Spacer(Modifier.width(7.dp))
-        Text("来源 " + count, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("来源 " + rows.size, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (expand) SearchResultsSheet(results, distinct, onDismiss = { expand = false })
+    if (expand) SearchResultsSheet(rows, onDismiss = { expand = false })
 }
 
 /** 官方 s_041「搜索结果」底部弹层：favicon+媒体名+日期+序号 / 标题 / 摘要（行可点开原文） */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchResultsSheet(results: List<SearchResult>, citations: List<Citation>, onDismiss: () -> Unit) {
+private fun SearchResultsSheet(rows: List<SearchResult>, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { BlockSelectState.close() }
     val context = LocalContext.current
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val rows: List<SearchResult> = if (results.isNotEmpty()) results else citations.map {
-        SearchResult(it.url, it.title ?: it.url, it.citedText, null, null)
-    }
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -2745,7 +2994,7 @@ private fun SearchResultsSheet(results: List<SearchResult>, citations: List<Cita
                             .padding(vertical = 12.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            FaviconDot(r.url, r.siteName, size = 20.dp, ring = false)
+                            FaviconDot(r.url, r.siteName, size = 20.dp, ring = false, siteIcon = r.siteIcon)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 r.siteName ?: FaviconCache.domainOf(r.url) ?: "",
@@ -2897,6 +3146,44 @@ private fun List<AttImage>.attachmentGroups(): Collection<List<AttImage>> =
 private fun attachmentSizeLabel(attachment: AttImage): String =
     formatAttachmentSize(attachment.splitSource?.sizeBytes ?: attachment.sizeBytes)
 
+private suspend fun openDraftDocument(context: Context, draftDirectory: java.io.File, att: AttImage) {
+    val name = att.splitSource?.name ?: att.name
+    val mime = if (att.splitSource == null && att.mime.isNotBlank() && att.mime != "application/octet-stream") {
+        att.mime
+    } else {
+        guessMimeByName(name)
+    }
+    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val localFile = att.localPath?.let { java.io.File(it).canonicalFile }
+            when {
+                localFile == null -> att.localUri?.let(Uri::parse)?.takeIf {
+                    it.scheme == ContentResolver.SCHEME_CONTENT
+                }
+                localFile.parentFile == java.io.File(draftDirectory, "pending").canonicalFile && localFile.isFile ->
+                    FileProvider.getUriForFile(context, context.packageName + ".camerafile", localFile, name)
+                else -> null
+            }
+        }.getOrNull()
+    }
+    if (uri == null) {
+        GravitToast.show("无法读取此附件")
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime)
+        clipData = ClipData.newRawUri(name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        GravitToast.show("没有可打开此文件的应用")
+    } catch (_: SecurityException) {
+        GravitToast.show("无法读取此附件")
+    }
+}
+
 /** 下载/读取附件字节并交给系统查看器；失败保留提示，不阻塞聊天。 */
 private suspend fun downloadAndOpen(context: android.content.Context, im: AttImage) {
     if (im.noOriginal) {
@@ -2972,6 +3259,40 @@ private fun rememberUriThumb(uriStr: String?, maxPx: Int = 256): ImageBitmap? {
         }
     }
     return thumb.value
+}
+
+@Composable
+private fun DraftImagePreview(uri: String, name: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val loaded by produceState<Result<ImageBitmap?>?>(null, uri) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { decodeSampledUri(context, Uri.parse(uri), 2048)?.asImageBitmap() }
+        }
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "关闭图片预览", tint = Color.White)
+                }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val bitmap = loaded?.getOrNull()
+                when {
+                    bitmap != null -> Image(bitmap, "图片预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    loaded == null -> CircularProgressIndicator(color = Color.White)
+                    else -> Text("无法显示此图片", color = Color.White)
+                }
+            }
+        }
+    }
 }
 
 private fun decodeSampledBytes(bytes: ByteArray, maxPx: Int): android.graphics.Bitmap? {
@@ -3134,13 +3455,14 @@ private fun AttTypeTile(kind: AttTileKind, size: androidx.compose.ui.unit.Dp = 4
 @Composable
 private fun PendingAttachmentTile(
     att: AttImage,
+    onOpen: () -> Unit,
     onRemove: () -> Unit,
     onRetry: () -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
     @Suppress("UNUSED_VARIABLE") val revTick = att.rev.intValue
     val isImage = att.isImage || att.mime.startsWith("image/")
-    val bmp = rememberUriThumb(att.localUri, maxPx = 256)
+    val bmp = if (isImage) rememberUriThumb(att.localUri, maxPx = 256) else null
     val shape = SafeRoundedShape(14.dp)
     val failed = att.state == "failed"
     val uploading = att.state == "uploading"
@@ -3160,7 +3482,7 @@ private fun PendingAttachmentTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (failed) Modifier.border(1.5.dp, MaterialTheme.colorScheme.error, shape) else Modifier)
-                .then(if (failed) Modifier.clickable { onRetry() } else Modifier),
+                .clickable(onClickLabel = if (isImage) "展开图片" else "打开文件", onClick = onOpen),
         ) {
             if (isImage) {
                 Box(Modifier.requiredSize(74.dp)) {
@@ -3280,16 +3602,17 @@ private fun PendingAttachmentTile(
             }
         }
         if (failed) {
-            // #180：右下角红字直接显示 ≤5 字失败描述，不做胶囊堆叠；点击卡片重试。
             Text(
-                failureText,
+                "$failureText · 重试",
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 6.dp, bottom = 4.dp),
+                    .background(cn.funthrive.gravbit.ui.theme.gravbitRowBg(), RoundedCornerShape(5.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
             )
         } else if (isImage && uploading) {
             Box(
@@ -3408,6 +3731,8 @@ private fun SentAttachmentTile(im: AttImage, onOpen: () -> Unit) {
 /** composer 右侧圆钮：未选中=描边透明底，选中/发送=实心 primary。 */
 /* ── 输入区：思考/搜索 chips + 文本框 + 发送/停止 ── */
 
+private const val COMPOSER_ATTACHMENT_LIMIT = 50
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(owner: String, sessionId: String?) {
@@ -3430,9 +3755,17 @@ private fun Composer(owner: String, sessionId: String?) {
     val pending = draft.attachments
     val uploadSem = cn.funthrive.gravbit.data.ComposerStore.uploadSlots
     val ctxA = LocalContext.current
+    val attachmentViewerScope = rememberCoroutineScope()
+    var previewImageId by rememberSaveable(owner, sessionId) { mutableStateOf<String?>(null) }
+    pending.firstOrNull { it.id == previewImageId }?.let { image ->
+        @Suppress("UNUSED_VARIABLE") val revision = image.rev.intValue
+        image.localUri?.let { uri ->
+            DraftImagePreview(uri, image.name, onDismiss = { previewImageId = null })
+        }
+    }
 
     fun persistComposer() {
-        cn.funthrive.gravbit.data.ComposerStore.save(draft)
+        draft.scope.launch { cn.funthrive.gravbit.data.ComposerStore.save(draft) }
     }
     DisposableEffect(draft) {
         onDispose { persistComposer() }
@@ -3452,6 +3785,7 @@ private fun Composer(owner: String, sessionId: String?) {
                 mime = splitPartMime(p.filename, original.mime),
                 isImage = false,
                 localOnly = false,
+                localPath = original.localPath.takeIf { i == 0 },
                 fileId = p.fileId,
                 fileIds = mutableListOf(p.fileId),
                 slices = 1,
@@ -3460,7 +3794,6 @@ private fun Composer(owner: String, sessionId: String?) {
             )
         }
         pending.addAll(at.coerceAtMost(pending.size), parts)
-        cn.funthrive.gravbit.data.ComposerStore.deleteLocal(original.localPath)
         original.progressBytes = 0L
         original.progressTotal = 0L
         persistComposer()
@@ -3490,6 +3823,7 @@ private fun Composer(owner: String, sessionId: String?) {
                 mime = "application/pdf",
                 isImage = false,
                 localOnly = false,
+                localPath = original.localPath.takeIf { i == 0 },
                 fileId = fid,
                 fileIds = mutableListOf(fid),
                 slices = 1,
@@ -3498,7 +3832,6 @@ private fun Composer(owner: String, sessionId: String?) {
             )
         }
         pending.addAll(at.coerceAtMost(pending.size), tiles)
-        cn.funthrive.gravbit.data.ComposerStore.deleteLocal(original.localPath)
         original.progressBytes = 0L
         original.progressTotal = 0L
         persistComposer()
@@ -3915,7 +4248,10 @@ private fun Composer(owner: String, sessionId: String?) {
     /** #113：>20k 输入/粘贴转 text/plain 附件，清空输入；失败时原文放回输入框。 */
     fun convertLongText(raw: String) {
         val t0 = System.currentTimeMillis()
-        if (pending.size >= 50) { GravitToast.show("附件已达 50 个上限"); return }
+        if (pending.size >= COMPOSER_ATTACHMENT_LIMIT) {
+            GravitToast.show("附件已达 $COMPOSER_ATTACHMENT_LIMIT 个上限")
+            return
+        }
         val id = java.util.UUID.randomUUID().toString().replace("-", "")
         val name = "长文本-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".txt"
         val file = java.io.File(cn.funthrive.gravbit.data.ComposerStore.pendingDir(draft), id + ".txt")
@@ -3949,7 +4285,7 @@ private fun Composer(owner: String, sessionId: String?) {
     // 通用附件：图片走 ImagePrep；文档上传 Files API purpose；zip/无后缀走 local-only。
     val handlePicked: (Uri?, Boolean) -> Unit = { uri, fromDocPicker ->
         BlockSelectState.close()
-        if (uri != null && pending.size < 50) {
+        if (uri != null && pending.size < COMPOSER_ATTACHMENT_LIMIT) {
             val id = java.util.UUID.randomUUID().toString().replace("-", "")
             val att = AttImage(
                 id = id,
@@ -4042,6 +4378,29 @@ private fun Composer(owner: String, sessionId: String?) {
 
     // —— 语音输入：麦克风入口 → 按住说话 → 本机 SpeechRecognizer 转文字 ——
     var voiceMode by rememberSaveable { mutableStateOf(false) }
+    val incomingShare = IncomingShares.next
+    LaunchedEffect(incomingShare, Session.screen) {
+        if (incomingShare == null || Session.screen != Screen.Home || sessionId != null ||
+            owner == "guest" || owner != AppChat.accountScope || AppChat.activeId != null ||
+            !IncomingShares.take(incomingShare)
+        ) return@LaunchedEffect
+
+        showSrcSheet = false
+        cameraOpen = false
+        voiceMode = false
+        val available = (COMPOSER_ATTACHMENT_LIMIT - pending.size).coerceAtLeast(0)
+        incomingShare.files.take(available).forEach { handlePicked(it, true) }
+        if (incomingShare.text.isNotBlank()) {
+            text = if (text.isBlank()) incomingShare.text else "$text\n${incomingShare.text}"
+            if (text.length > 20_000) convertLongText(text)
+            persistComposer()
+        }
+        when {
+            incomingShare.files.size > available -> GravitToast.show("附件最多 $COMPOSER_ATTACHMENT_LIMIT 个，超出的附件未添加")
+            incomingShare.unreadableFiles -> GravitToast.show("有分享附件无法读取")
+            incomingShare.text.isBlank() && incomingShare.files.isEmpty() -> GravitToast.show("没有可添加的分享内容")
+        }
+    }
     var listening by remember { mutableStateOf(false) }
     var readyForSpeech by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
@@ -4185,18 +4544,22 @@ private fun Composer(owner: String, sessionId: String?) {
     }
     fun sendReady() {
         val t = text.trim()
-        val ready = pending.filter { it.state == "ready" }
+        val attachments = pending.toList()
+        val ready = attachments.filter { it.state == "ready" }.map {
+            if (it.splitSource == null) it else it.copy(localPath = null, localUri = null)
+        }
         if (t.isNotBlank() || ready.isNotEmpty()) {
-            AppChat.send(t, SettingsStore.model, SettingsStore.thinking, SettingsStore.search, ready)
-            text = ""
-            pending.clear()
-            cn.funthrive.gravbit.data.ComposerStore.clear(draft)
-            voiceMode = false
-            voicePartial = ""
+            AppChat.send(t, SettingsStore.model, SettingsStore.thinking, SettingsStore.search, ready) {
+                text = ""
+                pending.clear()
+                voiceMode = false
+                voicePartial = ""
+                cn.funthrive.gravbit.data.ComposerStore.finishSend(draft, attachments)
+            }
         }
     }
     val doSend: () -> Unit = {
-        if (!streaming) {
+        if (AppChat.streamingId == null) {
             when {
                 pending.any { it.state == "uploading" && it.splitOptimizing } -> GravitToast.show("大文件优化中，请稍候")
                 pending.any { it.state == "uploading" } -> GravitToast.show("附件正在上传，请稍候")
@@ -4260,6 +4623,15 @@ private fun Composer(owner: String, sessionId: String?) {
                             key(att.splitSource?.id ?: att.id) {
                                 PendingAttachmentTile(
                                     att,
+                                    onOpen = {
+                                        BlockSelectState.close()
+                                        if (att.isImage || att.mime.startsWith("image/")) {
+                                            if (att.localUri.isNullOrBlank()) GravitToast.show("无法读取此图片")
+                                            else previewImageId = att.id
+                                        } else {
+                                            attachmentViewerScope.launch { openDraftDocument(ctxA, draft.directory, att) }
+                                        }
+                                    },
                                     onRemove = { removePending(parts) },
                                     onRetry = { retryPending(att) },
                                     onCancel = { cancelUpload(att) },
@@ -4319,7 +4691,7 @@ private fun Composer(owner: String, sessionId: String?) {
                             if (new.length <= 20_000) text = new else convertLongText(new)
                         },
                         placeholder = "发消息或按住说话",
-                        onSend = { if (streaming) AppChat.stop() else doSend() },
+                        onSend = doSend,
                         modifier = Modifier.focusRequester(inputFocus),
                     )
                 }
@@ -4331,7 +4703,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     actions = {
                         ComposerCircleAction(
                             desc = "添加附件",
-                            enabled = pending.size < 50 && !streaming,
+                            enabled = pending.size < COMPOSER_ATTACHMENT_LIMIT && !streaming,
                             onClick = { showSrcSheet = true },
                         ) {
                             Icon(
@@ -4341,7 +4713,20 @@ private fun Composer(owner: String, sessionId: String?) {
                                 modifier = Modifier.size(22.dp),
                             )
                         }
-                        if (voiceMode) {
+                        if (streaming) {
+                            ComposerCircleAction(
+                                desc = "停止生成",
+                                filled = true,
+                                onClick = { AppChat.stop() },
+                            ) {
+                                Box(
+                                    Modifier.size(13.dp).background(
+                                        MaterialTheme.colorScheme.onPrimary,
+                                        RoundedCornerShape(2.dp),
+                                    ),
+                                )
+                            }
+                        } else if (voiceMode) {
                             ComposerCircleAction(
                                 desc = "切换到键盘",
                                 onClick = {
@@ -4356,21 +4741,6 @@ private fun Composer(owner: String, sessionId: String?) {
                                     Modifier.size(21.dp),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                            }
-                        } else if (streaming) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                IconButton(onClick = { AppChat.stop() }) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "停止",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
                             }
                         } else if (showSend) {
                             ComposerCircleAction(
@@ -4996,7 +5366,7 @@ object MsgMenuRequest {
     var target by androidx.compose.runtime.mutableStateOf<ChatMessage?>(null)
     var isUser by androidx.compose.runtime.mutableStateOf(false)
     var editing by androidx.compose.runtime.mutableStateOf(false)
-    var blocks by androidx.compose.runtime.mutableStateOf<List<String>?>(null)
+    var blocks by androidx.compose.runtime.mutableStateOf<List<String>?>(null, androidx.compose.runtime.referentialEqualityPolicy())
     var blockIndex by androidx.compose.runtime.mutableStateOf<Int?>(null)
     var charOffset by androidx.compose.runtime.mutableStateOf<Int?>(null)
     var pressX by androidx.compose.runtime.mutableFloatStateOf(Float.NaN)
@@ -5052,6 +5422,9 @@ internal sealed class MdChunk {
 // #137 D1：段首孤立标点归一化。Regex 提为常量，避免每个块每次重组都新建。
 private val BODY_LEAD_PUNCT = Regex("^[。，；：、．,.;:]+")
 private val BODY_ISOLATED_CR = Regex("\r(?!\n)")
+private val BODY_DIVIDER = Regex("^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$")
+private val MARKDOWN_UNORDERED_ITEM = Regex("""^(\s*)([-*+])\s+(.*)$""")
+private val MARKDOWN_ORDERED_ITEM = Regex("""^(\s*)(\d+[.)])\s+(.*)$""")
 
 private fun normBodyBlock(raw: String, preserveTrailingCode: Boolean = false): String {
     val text = raw.replace("\r\n", "\n").replace('\r', '\n').trimStart()
@@ -5061,7 +5434,7 @@ private fun normBodyBlock(raw: String, preserveTrailingCode: Boolean = false): S
 
 /** Markdown 分割线（---/***/___）：渲染成细线，但不作为可选文本。 */
 internal fun isDividerBlock(b: String): Boolean =
-    Regex("^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$").matches(b)
+    BODY_DIVIDER.matches(b)
 
 internal data class BodyBlock(val raw: String, val text: String, val start: Int)
 
@@ -5095,24 +5468,46 @@ private data class ProtectedMarkdownBlock(
 private fun markdownQuoteText(line: String): String? =
     line.trimStart().takeIf { it.startsWith('>') }?.drop(1)?.removePrefix(" ")
 
-private fun displayMathEnd(lines: List<String>, start: Int, opener: String, quoted: Boolean): Int? {
-    val delimiter = when (opener.trim()) {
-        "$$" -> "$$"
-        "\\[" -> "\\]"
-        else -> return null
-    }
+private fun displayMathEnd(
+    lines: List<String>,
+    start: Int,
+    delimiter: String,
+    quoted: Boolean,
+    onPending: ((Int) -> Unit)?,
+): Int? {
     for (index in start + 1 until lines.size) {
         val raw = lines[index]
         val line = if (quoted) markdownQuoteText(raw) ?: raw else raw
         val trimmed = line.trim()
-        if (trimmed == delimiter || (delimiter == "\\]" && trimmed.startsWith(delimiter))) return index + 1
-        if (trimmed == "\\[" || trimmed == "$$" || codeFenceAtLine(line) != null) return null
+        if (codeFenceAtLine(line) != null || trimmed.startsWith("\\[") ||
+            (delimiter != "$$" && trimmed.startsWith("$$"))
+        ) {
+            // An opener on the last, unterminated line can still become ordinary text.
+            if (index == lines.lastIndex) onPending?.invoke(start)
+            return null
+        }
+        val close = unescapedMathDelimiter(trimmed, delimiter)
+        if (trimmed == delimiter || close > 0 || (delimiter == "\\]" && close == 0)) return index + 1
     }
+    onPending?.invoke(start)
     return null
 }
 
+private fun unescapedMathDelimiter(line: String, delimiter: String, start: Int = 0): Int {
+    var index = start
+    while (index < line.length) {
+        if (line.startsWith(delimiter, index)) return index
+        index += if (line[index] == '\\') 2 else 1
+    }
+    return -1
+}
+
 /** Find the regions whose contents must bypass paragraph, list and table recognition. */
-private fun protectedMarkdownBlocks(lines: List<String>): List<ProtectedMarkdownBlock> = buildList {
+private fun protectedMarkdownBlocks(
+    lines: List<String>,
+    includePendingMath: Boolean = false,
+    onPendingMath: ((Int) -> Unit)? = null,
+): List<ProtectedMarkdownBlock> = buildList {
     var index = 0
     while (index < lines.size) {
         val fence = codeFenceAtLine(lines[index])
@@ -5126,10 +5521,25 @@ private fun protectedMarkdownBlocks(lines: List<String>): List<ProtectedMarkdown
             continue
         }
         val quote = markdownQuoteText(lines[index])
-        val end = displayMathEnd(lines, index, quote ?: lines[index], quote != null)
+        val line = (quote ?: lines[index]).trim()
+        val delimiter = when {
+            line.startsWith("$$") && unescapedMathDelimiter(line, "$$", 2) < 0 -> "$$"
+            line.startsWith("\\[") && unescapedMathDelimiter(line, "\\]", 2) < 0 -> "\\]"
+            else -> null
+        }
+        var pending = false
+        val end = delimiter?.let {
+            displayMathEnd(lines, index, it, quote != null) { start ->
+                pending = true
+                onPendingMath?.invoke(start)
+            }
+        }
         if (end != null) {
             add(ProtectedMarkdownBlock(index, end, quoted = quote != null))
             index = end
+        } else if (includePendingMath && pending && delimiter != null) {
+            add(ProtectedMarkdownBlock(index, lines.size, closed = false, quoted = quote != null))
+            index = lines.size
         } else {
             index++
         }
@@ -5137,14 +5547,23 @@ private fun protectedMarkdownBlocks(lines: List<String>): List<ProtectedMarkdown
 }
 
 /** 按空行切段，公式和围栏代码中的空行属于所在块。 */
-internal fun splitBodyBlocks(text: String): List<BodyBlock> {
+internal fun splitBodyBlocks(text: String): List<BodyBlock> = scanBodyBlocks(text).blocks
+
+internal data class BodyBlockScan(val blocks: List<BodyBlock>, val completeCount: Int, val completeOffset: Int)
+
+internal fun scanBodyBlocks(text: String, streaming: Boolean = false): BodyBlockScan {
     val out = ArrayList<BodyBlock>()
     // Keep source offsets for citations, including both UTF-16 units in CRLF.
     val lines = BODY_ISOLATED_CR.replace(text, "\n").split('\n')
-    val protectedBlocks = protectedMarkdownBlocks(lines)
+    var pendingMath = lines.size
+    val protectedBlocks = protectedMarkdownBlocks(lines, includePendingMath = streaming) {
+        pendingMath = minOf(pendingMath, it)
+    }
     var protectedIndex = 0
     var blockStart = 0
     var pos = 0
+    var completeCount = 0
+    var completeOffset = 0
     for ((index, line) in lines.withIndex()) {
         val lineStart = pos
         pos += line.length + 1
@@ -5157,18 +5576,23 @@ internal fun splitBodyBlocks(text: String): List<BodyBlock> {
                 if (raw.isNotBlank()) out.add(BodyBlock(raw, normBodyBlock(raw), blockStart))
             }
             blockStart = pos
+            // A separator needs a line ending. A final CR may still become CRLF.
+            if (index < pendingMath && (pos < text.length || (pos == text.length && text.last() == '\n'))) {
+                completeCount = out.size
+                completeOffset = pos
+            }
         }
     }
     if (blockStart < text.length) {
         val raw = text.substring(blockStart)
-        val preserveTrailingCode = protectedBlocks.lastOrNull()?.closed == false
+        val preserveTrailingCode = protectedBlocks.lastOrNull()?.let { it.fence != null && !it.closed } == true
         if (raw.isNotBlank()) out.add(BodyBlock(raw, normBodyBlock(raw, preserveTrailingCode), blockStart))
     }
-    return out
+    return BodyBlockScan(out, completeCount, completeOffset)
 }
 
 /** 一个块内可能是「段落/列表/表格/代码/引用」混合；结构化块单独渲染。 */
-internal fun parseMdChunks(block: String): List<MdChunk>? {
+internal fun parseMdChunks(block: String, streaming: Boolean = false): List<MdChunk>? {
     val chunks = ArrayList<MdChunk>()
     val para = StringBuilder()
     var currentList: MutableList<MdListItem>? = null
@@ -5183,7 +5607,7 @@ internal fun parseMdChunks(block: String): List<MdChunk>? {
         currentList = null
     }
     val lines = block.split('\n')
-    val protectedBlocks = protectedMarkdownBlocks(lines)
+    val protectedBlocks = protectedMarkdownBlocks(lines, includePendingMath = streaming)
     var protectedIndex = 0
     var i = 0
     while (i < lines.size) {
@@ -5243,8 +5667,8 @@ internal fun parseMdChunks(block: String): List<MdChunk>? {
                 continue
             }
         }
-        val ul = Regex("""^(\s*)([-*+])\s+(.*)$""").find(raw)
-        val ol = Regex("""^(\s*)(\d+[.)])\s+(.*)$""").find(raw)
+        val ul = MARKDOWN_UNORDERED_ITEM.find(raw)
+        val ol = if (ul == null) MARKDOWN_ORDERED_ITEM.find(raw) else null
         if (ul != null || ol != null) {
             hasRich = true
             flushPara()

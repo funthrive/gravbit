@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "cn.funthrive.gravbit"
+        applicationId = "cn.funthrive.gravbit.byok"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.7"
+        versionCode = 13
+        versionName = "1.2.16-byok"
     }
 
     buildTypes {

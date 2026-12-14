@@ -21,9 +21,12 @@ import android.text.StaticLayout
 import android.text.style.AbsoluteSizeSpan
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
+import android.text.style.SubscriptSpan
+import android.text.style.SuperscriptSpan
 import android.text.style.TypefaceSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
@@ -326,7 +330,7 @@ internal object ShareImageExporter {
             }
             val style = TextStyle(fontSize = 37.sp, color = Color(theme.text))
             for (block in responseMarkdownBlocks(raw)) {
-                val prepared = prepareBlock(block.text, style, emptyList(), citeResolver)
+                val prepared = prepareBlock(block.text, style, emptyList(), citeResolver = citeResolver)
                 if (prepared.selectionText == null) {
                     ensure(26)
                     val top = y + 12f
@@ -568,6 +572,11 @@ internal object ShareImageExporter {
             if (style.fontStyle == FontStyle.Italic) typeface = typeface or Typeface.ITALIC
             if (typeface != Typeface.NORMAL) setSpan(StyleSpan(typeface), start, end)
             if (style.fontSize.isSp) setSpan(AbsoluteSizeSpan(style.fontSize.value.toInt().coerceAtLeast(1)), start, end)
+            if (style.fontSize.isEm) setSpan(RelativeSizeSpan(style.fontSize.value), start, end)
+            when (style.baselineShift) {
+                BaselineShift.Superscript -> setSpan(SuperscriptSpan(), start, end)
+                BaselineShift.Subscript -> setSpan(SubscriptSpan(), start, end)
+            }
             if (style.fontFamily == FontFamily.Monospace) setSpan(TypefaceSpan("monospace"), start, end)
             if (style.color != Color.Unspecified) setSpan(ForegroundColorSpan(style.color.toArgb()), start, end)
             if (style.background != Color.Unspecified) setSpan(BackgroundColorSpan(style.background.toArgb()), start, end)
@@ -578,7 +587,7 @@ internal object ShareImageExporter {
             setSpan(CitationChip(label, theme.row, theme.secondary), citation.start, citation.end)
         }
         row?.formulas?.forEach { placement ->
-            formulas[placement.request]?.let {
+            formulas[placement.request].takeIf { placement.formula.complete }?.let {
                 setSpan(MathSpan(it, display = false), placement.marker.first, placement.marker.last + 1)
             }
         }

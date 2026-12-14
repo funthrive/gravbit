@@ -2,13 +2,101 @@ package cn.funthrive.gravbit.ui
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** #192：块公式 + 独立 \tag 行并回公式；失败形态矩阵的分段口径。 */
 class MathTextParseTest {
+
+    @Test
+    fun `nested emphasis works across a soft break without interpreting code delimiters`() {
+        val rendered = MarkdownRender.toAnnotated(
+            "先看**‘粗体\n*斜体* 与 `**原样**`’**，再看***两者***。\\*保留* 和 snake_case。",
+            TextStyle(fontSize = 16.sp),
+        )
+        assertEquals("先看‘粗体\n斜体 与 **原样**’，再看两者。*保留* 和 snake_case。", rendered.text)
+        assertTrue(rendered.spanStyles.any {
+            it.item.fontWeight == FontWeight.Bold && rendered.text.substring(it.start, it.end) == "‘粗体\n斜体 与 **原样**’"
+        })
+        assertTrue(rendered.spanStyles.any {
+            it.item.fontStyle == FontStyle.Italic && rendered.text.substring(it.start, it.end) == "斜体"
+        })
+        assertEquals(2, rendered.spanStyles.count { rendered.text.substring(it.start, it.end) == "两者" })
+    }
+
+    @Test
+    fun `text scripts use a relative font size and keep code and unmatched tags literal`() {
+        val rendered = MarkdownRender.toAnnotated(
+            "**H<sub>2</sub>O 和 x<SUP>n+1</SUP>**，`<sub>原样</sub>`，<sup>未闭合",
+            TextStyle(fontSize = 18.sp),
+        )
+        assertEquals("H2O 和 xn+1，<sub>原样</sub>，<sup>未闭合", rendered.text)
+        val scripts = rendered.spanStyles.filter { it.item.baselineShift != null }
+        assertEquals(listOf("2", "n+1"), scripts.map { rendered.text.substring(it.start, it.end) })
+        assertEquals(listOf(BaselineShift.Subscript, BaselineShift.Superscript), scripts.map { it.item.baselineShift })
+        assertTrue(scripts.all { it.item.fontSize == 0.75.em })
+    }
+
+    @Test
+    fun `script tags cannot shrink another line of prose`() {
+        val source = "x<sup>1\n这一行是 **普通正文**\n</sup> 和 H<sub>2</sub>O"
+        val rendered = MarkdownRender.toAnnotated(source, TextStyle(fontSize = 18.sp))
+
+        assertEquals("x<sup>1\n这一行是 普通正文\n</sup> 和 H2O", rendered.text)
+        val script = rendered.spanStyles.single { it.item.baselineShift != null }
+        assertEquals("2", rendered.text.substring(script.start, script.end))
+    }
+
+    @Test
+    fun `currency prose and USD symbols do not become formulas`() {
+        val source = "报价 \$12.50/月（**含税**），也可用 US\$ 结算。"
+        val paragraph = prepareParagraph(source, TextStyle(fontSize = 16.sp), null)
+
+        assertTrue(paragraph.mathRows.isEmpty())
+        assertEquals("报价 \$12.50/月（含税），也可用 US\$ 结算。", paragraph.text)
+        assertEquals(listOf(MathText.Seg.T("报价 \$19/月（含税+运费")), MathText.parse("报价 \$19/月（含税+运费"))
+        assertEquals(
+            listOf("x^2", "20\\text{，元}", "1，2", "1", "2x+1"),
+            MathText.parse("报价\$12.50/月，公式\$x^2\$；\$20\\text{，元}\$、\$1，2\$、\$1\$、\$2x+1\$")
+                .filterIsInstance<MathText.Seg.I>().map { it.tex },
+        )
+    }
+
+    @Test
+    fun `currency keeps following markdown while a wrapped formula keeps its selection offsets`() {
+        val formula = "\$x_1^2\$"
+        val source = "价格 \$499，**先看\n公式 $formula**。"
+        val row = prepareParagraph(source, TextStyle(fontSize = 16.sp), null).mathRows.single() as MathRow.Line
+        assertEquals("价格 \$499，先看\n公式 $formula。", row.text)
+        val slot = row.formulas.single()
+        assertEquals("价格 \$499，先看\n公式 ", row.slice(0, slot.marker.first).text)
+        assertEquals("。", row.slice(slot.marker.last + 1, row.annotated.length).text)
+        assertEquals(formula, row.text.substring(slot.displayedRange))
+        assertTrue(row.annotated.spanStyles.any {
+            it.item.fontWeight == FontWeight.Bold && it.start < slot.marker.first && it.end > slot.marker.last
+        })
+    }
+
+    @Test
+    fun `fallback citations stay visible after inline and display formulas`() {
+        val style = TextStyle(fontSize = 16.sp)
+        for (text in listOf("推导 \\(x_2\\)。", "推导\n\\[x_2\\]")) {
+            val paragraph = prepareParagraph(text, style, { it.toString() }, labels = listOf("3"))
+            val row = paragraph.mathRows.last() as MathRow.Line
+            val citation = row.annotated.getStringAnnotations("cite", 0, row.annotated.length).single()
+            assertEquals("3", citation.item)
+            assertEquals("3", row.text.substring(row.textOffset(citation.start), row.textOffset(citation.end)))
+            val suffix = if (text.endsWith("\\]")) "\n 3 " else " 3 "
+            assertEquals(text + suffix, paragraph.text)
+        }
+    }
 
     @Test
     fun `matching backtick runs keep code literal in Markdown and math`() {
@@ -107,6 +195,24 @@ class MathTextParseTest {
     }
 
     @Test
+    fun `display formula can share delimiter lines with content in a thinking paragraph`() {
+        val tex = "\\begin{aligned}\na &= b \\\\ \n\nc &= d\n\\end{aligned}"
+        for ((open, close) in listOf("\\[" to "\\]", "\$\$" to "\$\$")) {
+            val raw = "$open$tex$close"
+            val source = "开始。\n\n$raw\n\n结束。"
+            val blocks = responseMarkdownBlocks(source)
+            assertEquals(listOf("开始。", raw, "结束。"), blocks.map { it.text })
+            val formula = requireNotNull(prepareBlock(blocks[1].text, TextStyle(), emptyList(), citeResolver = null)
+                .parts.single().paragraph).mathRows.filterIsInstance<MathRow.Block>().single()
+            assertEquals(MathRender.Formula(tex, display = true), formula.request)
+        }
+
+        val quoted = "> 推导：\n> \\[$tex\\] 尾句。\n\n结束。"
+        val quote = parseMdChunks(responseMarkdownBlocks(quoted).first().text)?.single() as MdChunk.Q
+        assertEquals("推导：\n\\[$tex\\] 尾句。", quote.text)
+    }
+
+    @Test
     fun `unclosed quote math does not consume later fenced code or display math`() {
         val text = "> 未输入完\n> \\[\n\n```tex\n\\]\n```\n\n\\[\nx^2\n\\]"
         val blocks = splitBodyBlocks(text)
@@ -159,6 +265,36 @@ class MathTextParseTest {
         val segs = MathText.parse("text\n\$\$F(s)=x")
         assertTrue(segs.last() is MathText.Seg.P)
         assertTrue((segs.last() as MathText.Seg.P).raw.startsWith("\$\$F(s)=x"))
+    }
+
+    @Test
+    fun `pending inline stays beside prose and older formulas keep their requests`() {
+        val previous = "\\(s=1\\)"
+        val prefix = "已知 $previous，再代入 \\(\\alpha^2 + \\frac{3}{4}"
+        val paragraph = prepareParagraph(prefix, TextStyle(), null)
+        val line = paragraph.mathRows.single() as MathRow.Line
+        assertEquals(prefix, paragraph.text)
+        assertEquals(listOf(true, false), line.formulas.map { it.formula.complete })
+        assertEquals(listOf(line.formulas.first().request), paragraph.mathRows.formulaRequests())
+        assertEquals("α² + 3/4", formulaPreview(line.formulas.last().formula.tex))
+    }
+
+    @Test
+    fun `blank lines within streaming display math stay inside the preview`() {
+        val tex = "\\begin{aligned}\na &= \\alpha^2 \\\\\n\nb &= \\frac{3}{4}"
+        val pending = "说明。\n\n\\[\n$tex"
+        val splitter = StreamingMarkdownBlocks()
+        val source = splitter.blocks(pending)
+        assertEquals(2, source.size)
+        val block = prepareBlock(source.last().text, TextStyle(), emptyList(), streaming = true, citeResolver = null)
+        val row = block.parts.single().paragraph!!.mathRows.single() as MathRow.Pending
+        assertEquals("\\[\n$tex", block.selectionText)
+        val preview = formulaPreview(row.formula.tex)
+        assertTrue(preview.contains("b = 3/4"))
+        assertFalse(preview.contains("begin"))
+        assertEquals(MathRender.Formula("$tex\\end{aligned}", display = true), provisionalFormula(row.formula.tex, display = true))
+        val completed = "$pending\n\\end{aligned}\n\\]\n\n后续正文"
+        assertEquals(responseMarkdownBlocks(completed), splitter.blocks(completed))
     }
 
     @Test

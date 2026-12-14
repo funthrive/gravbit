@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -199,11 +200,12 @@ object ComposerStore {
         runCatching { File(path).delete() }
     }
 
-    @Synchronized
-    fun clear(draft: Draft) {
-        if (drafts[draft.sessionId] !== draft) return
-        file(draft.directory).delete()
-        File(draft.directory, "pending").listFiles()?.forEach { it.delete() }
+    fun finishSend(draft: Draft, discardedAttachments: List<AttImage>) {
+        draft.scope.launch {
+            save(draft)
+            // New attachments may already be in the same draft directory.
+            discardedAttachments.forEach { deleteLocal(it.localPath) }
+        }
     }
 
     @Synchronized

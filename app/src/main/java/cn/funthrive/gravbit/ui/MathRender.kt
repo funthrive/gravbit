@@ -17,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -34,24 +35,28 @@ internal object MathRender {
     data class Formula(val tex: String, val display: Boolean)
     data class Size(val width: Float, val height: Float)
 
-    data class Rendered(val bitmap: Bitmap, val heightEx: Float) {
+    data class Rendered(val bitmap: Bitmap, val heightEx: Float, val aspectRatio: Float) {
+        fun naturalSizeFor(textSize: Float): Size {
+            val height = (textSize * 0.442f * heightEx).coerceAtLeast(1f)
+            return Size(height * aspectRatio, height)
+        }
+
         fun sizeFor(textSize: Float, display: Boolean, widthLimit: Float): Size {
             val maxHeight = textSize * if (display) 7f else 2.4f
-            val height = (textSize * 0.442f * heightEx).coerceIn(1f, maxHeight.coerceAtLeast(1f))
-            val width = height * bitmap.width / bitmap.height
-            val scale = minOf(1f, widthLimit / width)
-            return Size(width * scale, height * scale)
+            val size = naturalSizeFor(textSize)
+            val scale = minOf(1f, widthLimit / size.width, maxHeight / size.height)
+            return Size(size.width * scale, size.height * scale)
         }
     }
 
     private data class Cached(val rendered: Rendered?)
 
     private const val MAX_FORMULA_LENGTH = 12_000
-    private const val BATCH_SIZE = 12
+    private const val BATCH_SIZE = 6
     private val evaluationBar = Regex("""\\(Bigl|bigr|Big|big|biggl|biggr)_""")
     private val literalNewline = Regex("""\\n(?![A-Za-z])""")
     private val cache by lazy {
-        object : LruCache<Formula, Cached>(16 * 1024 * 1024) {
+        object : LruCache<Formula, Cached>(4 * 1024 * 1024) {
             override fun sizeOf(key: Formula, value: Cached): Int =
                 1024 + 2 * key.tex.length + (value.rendered?.bitmap?.allocationByteCount ?: 0)
         }
@@ -63,6 +68,7 @@ internal object MathRender {
     private val pending = LinkedHashMap<Formula, CompletableDeferred<Rendered?>>()
     private var draining = false
     private var page: LocalMathPage? = null
+    private var preview: Formula? = null
 
     internal fun sanitizeTex(tex: String): String =
         literalNewline.replace(evaluationBar.replace(tex) { match ->
@@ -72,8 +78,18 @@ internal object MathRender {
     fun cached(formula: Formula): Rendered? = cache.get(formula)?.rendered
 
     suspend fun render(context: Context, formulas: Collection<Formula>): Map<Formula, Rendered?> {
-        if (formulas.isEmpty()) return emptyMap()
-        val work = withContext(Dispatchers.Main.immediate) {
+        val results = LinkedHashMap<Formula, Rendered?>()
+        renderEach(context, formulas) { formula, image -> results[formula] = image }
+        return results
+    }
+
+    suspend fun renderEach(
+        context: Context,
+        formulas: Collection<Formula>,
+        onResult: (Formula, Rendered?) -> Unit,
+    ) = withContext(Dispatchers.Main.immediate) {
+        if (formulas.isEmpty()) return@withContext
+        coroutineScope {
             val requests = formulas.distinct().associateWith { formula ->
                 when {
                     formula.tex.isBlank() || formula.tex.length > MAX_FORMULA_LENGTH -> CompletableDeferred(null)
@@ -81,13 +97,27 @@ internal object MathRender {
                         ?: pending.getOrPut(formula) { CompletableDeferred() }
                 }
             }
-            if (!draining && pending.isNotEmpty()) {
-                draining = true
-                scope.launch { drain(context.applicationContext) }
-            }
-            requests
+            startDrain(context)
+            requests.forEach { (formula, result) -> launch { onResult(formula, result.await()) } }
         }
-        return work.mapValues { (_, result) -> result.await() }
+    }
+
+    suspend fun renderPreview(context: Context, formula: Formula): Rendered? = withContext(Dispatchers.Main.immediate) {
+        cache.get(formula)?.let { return@withContext it.rendered }
+        pending[formula]?.let { return@withContext it.await() }
+        if (pending.isNotEmpty() || preview != null) return@withContext null
+        preview = formula
+        val result = CompletableDeferred<Rendered?>()
+        pending[formula] = result
+        startDrain(context)
+        result.await()
+    }
+
+    private fun startDrain(context: Context) {
+        if (!draining && pending.isNotEmpty()) {
+            draining = true
+            scope.launch { drain(context.applicationContext) }
+        }
     }
 
     private suspend fun drain(context: Context) {
@@ -97,11 +127,7 @@ internal object MathRender {
                 val formulas = pending.keys.take(BATCH_SIZE)
                 val rendered = try {
                     val engine = page ?: LocalMathPage(context).also { page = it }
-                    engine.render(formulas)?.let { sources ->
-                        withContext(Dispatchers.Default) {
-                            formulas.indices.map { index -> rasterize(sources.optJSONObject(index)) }
-                        }
-                    }
+                    engine.render(formulas)
                 } catch (_: RuntimeException) {
                     null
                 }
@@ -111,16 +137,22 @@ internal object MathRender {
                     // An unavailable WebView is transient. The next independent view can try again.
                     break
                 }
+                val images = withContext(Dispatchers.Default) {
+                    formulas.indices.map { index -> rasterize(rendered.optJSONObject(index)) }
+                }
                 formulas.forEachIndexed { index, formula ->
-                    val result = rendered[index]
+                    val result = images[index]
                     cache.put(formula, Cached(result))
                     pending.remove(formula)?.complete(result)
+                    if (preview == formula) preview = null
                 }
             }
         } finally {
-            pending.values.forEach { it.complete(null) }
+            val failed = pending.values.toList()
             pending.clear()
+            preview = null
             draining = false
+            failed.forEach { it.complete(null) }
         }
     }
 
@@ -136,10 +168,15 @@ internal object MathRender {
             val width = (bounds.width() * scale).roundToInt().coerceAtLeast(1)
             val height = (bounds.height() * scale).roundToInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            svg.setDocumentWidth(width.toFloat())
-            svg.setDocumentHeight(height.toFloat())
-            svg.renderToCanvas(Canvas(bitmap))
-            Rendered(bitmap, heightEx)
+            try {
+                svg.setDocumentWidth(width.toFloat())
+                svg.setDocumentHeight(height.toFloat())
+                svg.renderToCanvas(Canvas(bitmap))
+                // Conversation and export both tint formulas. Retain only their antialiased coverage.
+                Rendered(bitmap.extractAlpha(), heightEx, ratio)
+            } finally {
+                bitmap.recycle()
+            }
         } catch (_: Exception) {
             null
         }

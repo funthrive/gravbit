@@ -1,5 +1,7 @@
 package cn.funthrive.gravbit.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +14,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
@@ -51,7 +63,7 @@ internal fun prepareParagraph(
 ): ConversationParagraph {
     val segments = MathText.parse(text)
     if (segments.any { it !is MathText.Seg.T }) {
-        val rows = mathRows(segments, style, citeResolver)
+        val rows = mathRows(segments, style, citeResolver, labels)
         return ConversationParagraph(text, null, rows.joinToString("\n") { it.text }, rows)
     }
     val annotated = MarkdownRender.toAnnotated(text, style, labels, citeResolver, preserveBlankLines)
@@ -62,10 +74,11 @@ internal fun prepareBlock(
     text: String,
     style: TextStyle,
     labels: List<String>,
+    streaming: Boolean = false,
     citeResolver: ((Int) -> String?)?,
 ): ResponseBlock {
     if (isDividerBlock(text)) return ResponseBlock(emptyList(), null)
-    val mixed = parseMdChunks(text)
+    val mixed = parseMdChunks(text, streaming)
     val chunks = mixed ?: listOf(MdChunk.P(text))
     val canonical = StringBuilder()
     val parts = chunks.mapIndexed { index, chunk ->
@@ -101,21 +114,21 @@ internal fun prepareBlock(
     return ResponseBlock(parts, canonical.toString(), mixed != null)
 }
 
-internal fun responseMarkdownBlocks(text: String): List<BodyBlock> = splitBodyBlocks(ChatSanitize.sanitize(text))
-
 @Composable
 internal fun prepareResponseBlocks(
     textRaw: String,
     style: TextStyle,
     cites: List<Pair<Int, String>> = emptyList(),
     citeResolver: ((Int) -> String?)? = null,
+    appendStream: Any? = null,
 ): List<ResponseBlock> {
-    val blocks = remember(textRaw) {
-        responseMarkdownBlocks(textRaw)
+    val splitter = remember(appendStream) { appendStream?.let { StreamingMarkdownBlocks() } }
+    val blocks = remember(textRaw, splitter) {
+        splitter?.blocks(textRaw) ?: responseMarkdownBlocks(textRaw)
     }
     val labelsByBlock = remember(blocks, cites) {
         cites.groupBy(
-            keySelector = { (position, _) -> blocks.indexOfLast { it.start <= position }.coerceAtLeast(0) },
+            keySelector = { (position, _) -> blocks.responseBlockIndexAt(position) },
             valueTransform = { (_, label) -> label },
         )
     }
@@ -123,8 +136,9 @@ internal fun prepareResponseBlocks(
         if (block.text.isBlank()) return@mapIndexedNotNull null
         val labels = labelsByBlock[index].orEmpty()
         key(index) {
-            remember(block.text, style, labels, citeResolver) {
-                prepareBlock(block.text, style, labels, citeResolver)
+            val streaming = splitter != null && index == blocks.lastIndex
+            remember(block.text, style, labels, citeResolver, streaming) {
+                prepareBlock(block.text, style, labels, streaming, citeResolver)
             }
         }
     }
@@ -138,15 +152,80 @@ internal fun ParagraphContent(
     selectionBinding: TextSelectionBinding? = null,
     streaming: Boolean = false,
     onCiteClick: ((Int) -> Unit)? = null,
+    revealNewText: Boolean = false,
 ) {
     if (paragraph.annotated == null) {
         MathRichText(paragraph.mathRows, style, modifier, streaming, selectionBinding, onCiteClick)
     } else {
+        val fade = if (revealNewText && (selectionBinding == null || BlockSelectState.msgId != selectionBinding.messageId)) {
+            rememberAppendFade(paragraph.annotated.text)
+        } else null
         SelectionMarkdown(
-            paragraph.source, style, modifier, selectionBinding,
+            paragraph.source, style, modifier.then(fade?.modifier ?: Modifier), selectionBinding,
             renderedText = paragraph.annotated, onCiteClick = onCiteClick,
+            onTextLayout = fade?.onTextLayout,
         )
     }
+}
+
+private class AppendFade {
+    var previous = ""
+    var start by mutableIntStateOf(-1)
+    var layout by mutableStateOf<TextLayoutResult?>(null)
+    val opacity = Animatable(1f)
+    val onTextLayout: (TextLayoutResult) -> Unit = { layout = it }
+
+    val modifier = Modifier.drawWithCache {
+        val textLayout = layout
+        val end = textLayout?.layoutInput?.text?.length ?: 0
+        val path = if (textLayout != null && start in 0 until end) textLayout.getPathForRange(start, end) else null
+        if (path == null || path.isEmpty) {
+            onDrawWithContent { drawContent() }
+        } else {
+            val bounds = path.getBounds()
+            val paint = Paint()
+            onDrawWithContent {
+                val alpha = opacity.value
+                if (alpha >= 0.999f) {
+                    drawContent()
+                } else {
+                    clipPath(path, ClipOp.Difference) { this@onDrawWithContent.drawContent() }
+                    clipPath(path) {
+                        val canvas = drawContext.canvas
+                        paint.alpha = alpha
+                        canvas.saveLayer(bounds, paint)
+                        try {
+                            this@onDrawWithContent.drawContent()
+                        } finally {
+                            canvas.restore()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberAppendFade(text: String): AppendFade {
+    val fade = remember { AppendFade() }
+    LaunchedEffect(text) {
+        val previous = fade.previous
+        fade.previous = text
+        val motionDisabled = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor == 0f
+        if (motionDisabled || previous.isEmpty() || text.length - previous.length !in 1..96 || !text.startsWith(previous) ||
+            previous.last().isHighSurrogate()
+        ) {
+            fade.start = -1
+            return@LaunchedEffect
+        }
+        // Keep the existing glyph positions and opacity. Only the new tail fades in.
+        fade.opacity.snapTo(0.58f)
+        fade.start = previous.length
+        fade.opacity.animateTo(1f, tween(durationMillis = 95))
+        fade.start = -1
+    }
+    return fade
 }
 
 @Composable
@@ -157,6 +236,7 @@ internal fun ListRows(
     onCiteClick: ((Int) -> Unit)? = null,
     selectionBinding: TextSelectionBinding? = null,
     streaming: Boolean = false,
+    revealNewText: Boolean = false,
     paragraphs: List<ConversationParagraph> = remember(items, style, citeResolver) {
         items.map { prepareParagraph(it.body, style, citeResolver) }
     },
@@ -185,6 +265,7 @@ internal fun ListRows(
                     ParagraphContent(
                         paragraph, style, selectionBinding = selectionBinding?.shifted(offset),
                         streaming = streaming, onCiteClick = onCiteClick,
+                        revealNewText = revealNewText && index == items.lastIndex,
                     )
                 }
             }
@@ -202,47 +283,69 @@ internal fun ResponseBody(
     streaming: Boolean = false,
     citeResolver: ((Int) -> String?)? = null,
     expandTables: Boolean = false,
+    continuesPreviousBlock: Boolean = false,
+    paragraphContinuations: Set<Int> = emptySet(),
 ) {
     Column(modifier) {
         var selectableIndex = 0
         blocks.forEachIndexed { index, block ->
-            if (index > 0) Spacer(Modifier.height(if (block.selectionText == null) 8.dp else 16.dp))
-            if (block.selectionText == null) {
-                Box(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                )
-            } else {
-                val binding = selectionBinding?.copy(blockIndex = selectionBinding.blockIndex + selectableIndex)
-                selectableIndex++
-                for (part in block.parts) {
-                    val fragment = binding?.shifted(part.offset)
-                    when (val chunk = part.chunk) {
-                        is MdChunk.P -> {
-                            val paragraph = requireNotNull(part.paragraph)
-                            val paragraphModifier = when {
-                                block.mixed -> Modifier.padding(vertical = 8.dp)
-                                paragraph.annotated == null -> Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                                else -> Modifier
-                            }
-                            ParagraphContent(paragraph, style, paragraphModifier, fragment, streaming)
-                        }
-                        is MdChunk.L -> ListRows(
-                            chunk.items, style, citeResolver, selectionBinding = fragment,
-                            streaming = streaming, paragraphs = part.listParagraphs,
-                        )
-                        is MdChunk.T -> RichTable(
-                            chunk.table, style, citeResolver,
-                            showToolbar = !expandTables, alwaysExpanded = expandTables, selectionBinding = fragment,
-                            content = requireNotNull(part.table),
-                        )
-                        is MdChunk.C -> RichCodeBlock(chunk.code, chunk.lang, style, selectionBinding = fragment)
-                        is MdChunk.Q -> RichQuote(
-                            requireNotNull(part.paragraph), style, selectionBinding = fragment, streaming = streaming,
-                        )
-                    }
+            ResponseBlockContent(
+                block, style,
+                separated = (index > 0 || continuesPreviousBlock) && index !in paragraphContinuations,
+                selectionBinding = selectionBinding?.copy(blockIndex = selectionBinding.blockIndex + selectableIndex),
+                streaming = streaming, citeResolver = citeResolver, expandTables = expandTables,
+                revealNewText = streaming && index == blocks.lastIndex,
+            )
+            if (block.selectionText != null) selectableIndex++
+        }
+    }
+}
+
+@Composable
+internal fun ResponseBlockContent(
+    block: ResponseBlock,
+    style: TextStyle,
+    separated: Boolean,
+    selectionBinding: TextSelectionBinding?,
+    streaming: Boolean,
+    citeResolver: ((Int) -> String?)? = null,
+    expandTables: Boolean = false,
+    revealNewText: Boolean = streaming,
+) {
+    if (separated) Spacer(Modifier.height(if (block.selectionText == null) 8.dp else 16.dp))
+    if (block.selectionText == null) {
+        Box(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp).height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        )
+        return
+    }
+    for ((index, part) in block.parts.withIndex()) {
+        val fragment = selectionBinding?.shifted(part.offset)
+        val reveal = revealNewText && index == block.parts.lastIndex
+        when (val chunk = part.chunk) {
+            is MdChunk.P -> {
+                val paragraph = requireNotNull(part.paragraph)
+                val modifier = when {
+                    block.mixed -> Modifier.padding(vertical = 8.dp)
+                    paragraph.annotated == null -> Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                    else -> Modifier
                 }
+                ParagraphContent(paragraph, style, modifier, fragment, streaming, revealNewText = reveal)
             }
+            is MdChunk.L -> ListRows(
+                chunk.items, style, citeResolver, selectionBinding = fragment,
+                streaming = streaming, revealNewText = reveal, paragraphs = part.listParagraphs,
+            )
+            is MdChunk.T -> RichTable(
+                chunk.table, style, citeResolver,
+                showToolbar = !expandTables, alwaysExpanded = expandTables, selectionBinding = fragment,
+                content = requireNotNull(part.table),
+            )
+            is MdChunk.C -> RichCodeBlock(chunk.code, chunk.lang, style, selectionBinding = fragment)
+            is MdChunk.Q -> RichQuote(
+                requireNotNull(part.paragraph), style, selectionBinding = fragment, streaming = streaming,
+            )
         }
     }
 }

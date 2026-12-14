@@ -11,7 +11,10 @@ import java.io.File
  */
 class SessionStore(baseDir: File) {
 
-    private val dir: File = File(baseDir, "sessions").apply { mkdirs() }
+    private val dir = File(baseDir, "sessions")
+
+    @Volatile internal var revision: Long = 0
+        private set
 
     fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "")
 
@@ -25,7 +28,7 @@ class SessionStore(baseDir: File) {
             } catch (_: Exception) {
             }
         }
-        return out.sortedByDescending { Archive.parseIso(it.updatedAt) }
+        return out.map { it to Archive.parseIso(it.updatedAt) }.sortedByDescending { it.second }.map { it.first }
     }
 
     @Synchronized fun load(id: String): ChatSession? {
@@ -41,11 +44,13 @@ class SessionStore(baseDir: File) {
     @Synchronized fun save(session: ChatSession): Boolean {
         val file = AtomicFile(File(dir, "${session.id}.json"))
         return try {
+            dir.mkdirs()
             val bytes = Archive.toJson(session, localState = true).toByteArray(Charsets.UTF_8)
             val stream = file.startWrite()
             try {
                 stream.write(bytes)
                 file.finishWrite(stream)
+                revision++
                 true
             } catch (error: Exception) {
                 file.failWrite(stream)
@@ -67,6 +72,7 @@ class SessionStore(baseDir: File) {
 
     fun saveMeta(id: String, json: String) {
         try {
+            dir.mkdirs()
             val f = File(dir, "$id.meta.json")
             val tmp = File(dir, "$id.meta.json.tmp")
             tmp.writeText(json)
@@ -81,9 +87,11 @@ class SessionStore(baseDir: File) {
     @Synchronized fun delete(id: String) {
         AtomicFile(File(dir, "$id.json")).delete()
         File(dir, "$id.meta.json").delete()
+        revision++
     }
 
     @Synchronized fun deleteAll() {
         dir.listFiles()?.forEach { it.delete() }
+        revision++
     }
 }

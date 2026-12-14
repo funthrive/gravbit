@@ -63,7 +63,7 @@ internal object ChatStreamRecovery {
     fun applyResult(session: ChatSession, pending: ChatMessage, result: Result) {
         val fragments = pending.fragments.toMutableList()
         val localText = Archive.replyText(pending)
-        if (result.text.isNotEmpty() && result.text != localText) {
+        if (result.text.isNotBlank() && result.text != localText) {
             val lastResponse = fragments.indexOfLast { it is Fragment.Response }
             if (result.text.startsWith(localText) && lastResponse >= 0) {
                 val response = fragments[lastResponse] as Fragment.Response
@@ -76,12 +76,14 @@ internal object ChatStreamRecovery {
         }
         val explicitlyStopped = result.state == State.STOPPED ||
             (result.state == State.MISSING && pending.stopRequested)
+        val hasText = localText.isNotBlank() || result.text.isNotBlank()
+        val refused = result.state == State.FINISHED && result.stopReason == "refusal"
         val status = when {
-            result.state == State.FINISHED -> ChatEngine.statusOfStopReason(result.stopReason ?: "end_turn")
-            result.state == State.FAILED && localText.isBlank() && result.text.isBlank() -> {
-                fragments.add(Fragment.TemplateResponse("生成失败，请重试"))
+            !hasText && !refused && (result.state == State.FAILED || result.state == State.FINISHED) -> {
+                fragments.add(Fragment.TemplateResponse(ChatEngine.EMPTY_REPLY_MESSAGE))
                 MsgStatus.FAILED
             }
+            result.state == State.FINISHED -> ChatEngine.statusOfStopReason(result.stopReason ?: "end_turn")
             else -> MsgStatus.INCOMPLETE
         }
         val answer = pending.copy(status = status, fragments = CopyOnWriteArrayList(fragments)).also {

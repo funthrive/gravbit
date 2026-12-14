@@ -1,22 +1,37 @@
 package cn.funthrive.gravbit.chat
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import cn.funthrive.gravbit.data.ByokStore
 import cn.funthrive.gravbit.data.ComposerStore
 import cn.funthrive.gravbit.data.SessionStore
 import cn.funthrive.gravbit.net.Http
 import cn.funthrive.gravbit.net.Sync
-import kotlinx.coroutines.Job
+import java.io.File
+import java.net.HttpURLConnection
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 聊天状态层：会话列表/当前会话/流式任务，落盘节流 500ms。
@@ -30,7 +45,8 @@ object AppChat {
     lateinit var store: SessionStore
         private set
 
-    var sessions by mutableStateOf<List<ChatSession>>(emptyList())
+    // 发布新索引后，即使顺序不变，观察者也应看到会话对象上更新的标题和时间。
+    var sessions by mutableStateOf<List<ChatSession>>(emptyList(), referentialEqualityPolicy())
         private set
     var activeId by mutableStateOf<String?>(null)
     var accountScope by mutableStateOf("guest")
@@ -43,94 +59,127 @@ object AppChat {
 
     private var job: Job? = null
     private var streamOwner: Any? = null
+    private var streamConnection: HttpURLConnection? = null
+    private var foregroundProbe: Job? = null
+    private var lastStreamFrameAt = 0L
     private var lastSaveAt = 0L
-    private var lastRefreshAt = 0L
     private val shareImportMutex = Mutex()
     private val accountStoreLock = Any()
+    private class PendingStop(val sessionId: String, val result: Deferred<Boolean>)
+    private val pendingStops = mutableMapOf<String, PendingStop>()
+    private val accountFiles = Mutex()
+    private val sessionReload = Mutex()
+    private val recoveryWake = Channel<Unit>(Channel.CONFLATED)
+    private var accountChange = 0L
+    private var accountLoaded = false
 
-    private lateinit var rootDir: java.io.File
+    private lateinit var rootDir: File
 
-    fun init(filesDir: java.io.File) {
+    fun init(filesDir: File) {
         if (this::store.isInitialized) return
         rootDir = filesDir
-        store = SessionStore(java.io.File(filesDir, "accounts/guest"))
-        sessions = sortSessions(store.list())
-        recoverInterrupted()
+        store = SessionStore(File(filesDir, "accounts/guest"))
     }
 
-    /** R32（#041-①）：历史按账号隔离——切换会话库（guest/byok/<uid>），旧库不串号 */
-    fun switchAccount(scope: String): Unit = synchronized(accountStoreLock) {
-        if (!this::rootDir.isInitialized) {
-            android.util.Log.e("GravbitAcct", "switch before init ignored scope=$scope")
-            return
+    /** 先在 IO 准备独立账号的历史，再一起发布账号和会话列表。 */
+    suspend fun switchAccount(scope: String): Boolean {
+        val change = synchronized(accountStoreLock) {
+            if (!this::rootDir.isInitialized) return false
+            ++accountChange
         }
-        if (scope == accountScope) return
-        detachLocalStream()
-        activeId = null
-        ComposerStore.switchOwner(scope)
-        accountScope = scope
-        val target = java.io.File(rootDir, "accounts/$scope")
-        // 兼容迁移：旧版全局 sessions 首次迁入真实账号
-        if (scope != "guest" && scope != "byok") {
-            val dst = java.io.File(target, "sessions")
-            val legacy = java.io.File(rootDir, "sessions")
-            if (legacy.exists()) {
-                if (!dst.exists()) {
-                    runCatching {
-                        dst.mkdirs()
-                        legacy.listFiles()?.forEach { f -> f.copyTo(java.io.File(dst, f.name), overwrite = true) }
+        return accountFiles.withLock {
+            synchronized(accountStoreLock) {
+                if (change != accountChange) return false
+                if (accountLoaded && scope == accountScope) return true
+            }
+            val (source, loaded) = withContext(Dispatchers.IO) {
+                val target = File(rootDir, "accounts/$scope")
+                if (scope != "guest" && scope != "byok") migrateLegacySessions(target)
+                val source = SessionStore(target)
+                val loaded = sortSessions(source.list())
+                recoverInterrupted(source, loaded)
+                source to loaded
+            }
+            withContext(Dispatchers.Main.immediate) {
+                synchronized(accountStoreLock) {
+                    if (change != accountChange) return@synchronized false
+                    Snapshot.withMutableSnapshot {
+                        detachLocalStream()
+                        clearPendingStops()
+                        ComposerStore.switchOwner(scope)
+                        store = source
+                        accountScope = scope
+                        sessions = loaded
+                        activeId = loaded.firstOrNull { pendingAnswer(it) != null }?.id
+                        accountLoaded = true
                     }
-                    android.util.Log.d("GravbitAcct", "migrate legacy sessions -> $scope")
+                    true
                 }
-                // 旧全局目录只允许存在一次，任何情况下都删除，防止登出后复活
-                runCatching { legacy.deleteRecursively() }
             }
         }
-        store = SessionStore(target)
-        sessions = sortSessions(store.list())
-        recoverInterrupted()
-        activeId = sessions.firstOrNull { pendingAnswer(it) != null }?.id
-        android.util.Log.d("GravbitAcct", "switch scope=$scope sessions=${sessions.size}")
+    }
+
+    private fun migrateLegacySessions(target: File) {
+        val dst = File(target, "sessions")
+        val legacy = File(rootDir, "sessions")
+        if (!legacy.exists()) return
+        if (!dst.exists()) {
+            runCatching {
+                dst.mkdirs()
+                legacy.listFiles()?.forEach { file -> file.copyTo(File(dst, file.name), overwrite = true) }
+            }
+        }
+        // 只允许迁移一次，防止登出后重新导入旧的全局记录。
+        runCatching { legacy.deleteRecursively() }
     }
 
     /** 老记录和自带 Key 的回答没有服务端请求 ID。保留已收内容。 */
-    private fun recoverInterrupted() {
-        if (streamingId != null) return
-        var changed = 0
-        for (s in sessions) {
+    private fun recoverInterrupted(source: SessionStore, loaded: List<ChatSession>) {
+        for (s in loaded) {
             var dirty = false
             for (m in s.messages) {
-                if (m.role == Role.ASSISTANT && m.status == MsgStatus.WIP && m.pendingRequestId == null) {
+                if (m.role == Role.ASSISTANT && m.status == MsgStatus.WIP &&
+                    (m.pendingRequestId == null || m.stopRequested)
+                ) {
                     m.status = MsgStatus.INCOMPLETE
                     dirty = true
-                    changed++
                 }
             }
-            if (dirty) store.save(s)
-        }
-        if (changed > 0) {
-            sessions = sortSessions(sessions.toList())
-            android.util.Log.d("GravbitChat", "recover interrupted assistants=$changed")
+            if (dirty) source.save(s)
         }
     }
 
     /** 登出清理：删除该账号本地会话（服务器为准），内存清空 */
-    fun clearAccount(scope: String): Unit = synchronized(accountStoreLock) {
-        detachLocalStream()
-        ComposerStore.clearOwner(scope)
-        ComposerStore.switchOwner("guest")
-        accountScope = "guest"
-        runCatching { java.io.File(rootDir, "accounts/$scope/sessions").deleteRecursively() }
-        runCatching { java.io.File(rootDir, "sessions").deleteRecursively() }
-        store = SessionStore(java.io.File(rootDir, "accounts/guest"))
-        sessions = emptyList()
-        activeId = null
-        android.util.Log.d("GravbitAcct", "clear scope=$scope")
+    suspend fun clearAccount(scope: String) {
+        synchronized(accountStoreLock) { accountChange++ }
+        accountFiles.withLock {
+            withContext(Dispatchers.Main.immediate) {
+                synchronized(accountStoreLock) {
+                    Snapshot.withMutableSnapshot {
+                        detachLocalStream()
+                        clearPendingStops()
+                        ComposerStore.clearOwner(scope)
+                        ComposerStore.switchOwner("guest")
+                        accountScope = "guest"
+                        store = SessionStore(File(rootDir, "accounts/guest"))
+                        sessions = emptyList()
+                        activeId = null
+                        accountLoaded = false
+                    }
+                }
+            }
+            withContext(Dispatchers.IO) {
+                runCatching { File(rootDir, "accounts/$scope/sessions").deleteRecursively() }
+                runCatching { File(rootDir, "sessions").deleteRecursively() }
+            }
+        }
     }
 
     /** 视觉批 Round 3：置顶优先，其余按更新时间（官方抽屉形态；pinned 已随归档 v3 字段持久化） */
-    private fun sortSessions(list: List<ChatSession>): List<ChatSession> =
-        list.sortedWith(compareByDescending<ChatSession> { it.pinned }.thenByDescending { Archive.parseIso(it.updatedAt) })
+    private fun sortSessions(list: List<ChatSession>): List<ChatSession> = list
+        .map { it to Archive.parseIso(it.updatedAt) }
+        .sortedWith(compareByDescending<Pair<ChatSession, Long>> { it.first.pinned }.thenByDescending { it.second })
+        .map { it.first }
 
     /** 置顶/取消置顶（长按底部弹层入口）；platform 模式异步 push，其他设备按服务端 pinned 对齐 */
     fun setPinned(id: String, value: Boolean) {
@@ -154,10 +203,12 @@ object AppChat {
         // 本地立即替换该行（不等待网络），再静默 push + 拉齐
         sessions = sortSessions(sessions.toList())
         if (!cn.funthrive.gravbit.data.ByokStore.isByok && !Http.authCookie.isNullOrBlank()) {
+            val source = store
             ioScope.launch {
-                runCatching { cn.funthrive.gravbit.net.Sync.pushSessions(store, listOf(id)) }
-                runCatching { cn.funthrive.gravbit.net.Sync.syncOnce(store, force = true) }
-                reloadSessions()
+                if (source !== store) return@launch
+                runCatching { Sync.pushSessions(source, listOf(id)) }
+                runCatching { Sync.syncOnce(source, force = true) }
+                reloadSessions(source)
             }
         }
     }
@@ -195,10 +246,10 @@ object AppChat {
                 session to (platformResult ?: local)
             }
         }
+        reloadSessions(source)
         withContext(Dispatchers.Main) {
             synchronized(accountStoreLock) {
                 checkAccount()
-                reloadSessions()
                 open(imported.id)
             }
         }
@@ -211,7 +262,9 @@ object AppChat {
         activeId = null
     }
 
-    fun newSession(): String {
+    fun newSession(): String = createSession(saveEmpty = true).id
+
+    private fun createSession(saveEmpty: Boolean): ChatSession {
         lastError = null
         val now = Archive.nowIso()
         val s = ChatSession(
@@ -223,10 +276,10 @@ object AppChat {
             updatedAt = now,
             messages = mutableListOf(),
         )
-        store.save(s)
+        if (saveEmpty) store.save(s)
         sessions = sortSessions(listOf(s) + sessions)
         activeId = s.id
-        return s.id
+        return s
     }
 
     fun open(id: String) {
@@ -237,6 +290,8 @@ object AppChat {
 
     fun delete(id: String) = synchronized(accountStoreLock) {
         if (streamingId == id) detachLocalStream()
+        val stopIds = pendingStops.filterValues { it.sessionId == id }.keys
+        for (requestId in stopIds) pendingStops.remove(requestId)?.result?.cancel()
         store.delete(id)
         sessions = sessions.filterNot { it.id == id }
         if (activeId == id) activeId = null
@@ -246,50 +301,102 @@ object AppChat {
 
     fun deleteAllLocal() = synchronized(accountStoreLock) {
         detachLocalStream()
+        clearPendingStops()
         store.deleteAll()
         sessions = emptyList()
         activeId = null
     }
 
+    private val localFixtureOnNextSend = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    internal fun useLocalFixtureOnNextSend() {
+        if (cn.funthrive.gravbit.BuildConfig.DEBUG) localFixtureOnNextSend.set(true)
+    }
+
     /** 发送本轮提问；流式回答写回 session 并经 onUpdate 回调驱动 UI/落盘 */
-    fun send(text: String, model: String, thinking: Boolean, search: Boolean, images: List<AttImage> = emptyList(), appendUser: Boolean = true, prefix: String? = null): Unit = synchronized(accountStoreLock) {
+    fun send(
+        text: String, model: String, thinking: Boolean, search: Boolean,
+        images: List<AttImage> = emptyList(), appendUser: Boolean = true, prefix: String? = null,
+        onAccepted: () -> Unit = {},
+    ) = startAnswer(
+        text, model, thinking, search, images, appendUser, prefix,
+        preview = if (cn.funthrive.gravbit.BuildConfig.DEBUG && ByokStore.isByok &&
+            localFixtureOnNextSend.getAndSet(false)
+        ) DebugSsePreview(math = true) else null,
+        onAccepted = onAccepted,
+    )
+
+    private fun startAnswer(
+        text: String, model: String, thinking: Boolean, search: Boolean, images: List<AttImage>,
+        appendUser: Boolean, prefix: String?, preview: DebugSsePreview? = null,
+        onAccepted: () -> Unit = {},
+    ): Unit = synchronized(accountStoreLock) {
         if (streamingId != null || (text.isBlank() && images.none { it.state == "ready" })) return
-        val s = activeSession() ?: newSession().let { activeSession() } ?: return
+        // ChatEngine saves the first turn before starting the request.
+        val s = activeSession() ?: createSession(saveEmpty = false)
         val source = store
         val byok = ByokStore.isByok
         val cookie = if (byok) null else Http.authCookie?.takeIf { it.isNotBlank() }
+        if (cookie != null) resumeStops(s, cookie)
+        val precedingStops = if (cookie == null) emptyList() else pendingStops.values
+            .filter { it.sessionId == s.id }.map { it.result }
         val requestId = cookie?.let { java.util.UUID.randomUUID().toString() }
         val owner = Any()
+        var publishedTitle = s.title
         streamOwner = owner
         lastError = null
         streamingId = s.id
+        onAccepted()
         val task = ChatEngine.send(
             ioScope,
             s, text.trim(), model, thinking, search, images, appendUser, prefix, byok, cookie, requestId,
             cb = ChatEngine.Callbacks(
-                onStart = {
+                onStart = { record ->
                     synchronized(accountStoreLock) {
-                        streamOwner === owner && source.save(s).also {
+                        if (streamOwner !== owner) return@synchronized false
+                        record()
+                        source.save(s).also {
                             // 两条新消息入列后通知会话视图，流式增量仍只刷新对应的回答。
                             s.bumpRevision()
+                            publishedTitle = s.title
                             refresh(s)
                         }
+                    }
+                },
+                beforeRequest = {
+                    // Only the network requests for the same conversation need to be ordered.
+                    precedingStops.isEmpty() || withTimeoutOrNull(8_000L) {
+                        precedingStops.awaitAll().all { it }
+                    } == true
+                },
+                onConnection = { connection ->
+                    synchronized(accountStoreLock) {
+                        if (streamOwner !== owner) return@synchronized false
+                        streamConnection = connection
+                        true
                     }
                 },
                 onUpdate = {
                     synchronized(accountStoreLock) {
                         if (streamOwner === owner) {
+                            lastStreamFrameAt = SystemClock.elapsedRealtime()
+                            preview?.recordFrame(s.messages.lastOrNull())
                             persistThrottled(s)
-                            refreshStreaming(s)
+                            // 标题可能由 SSE 补齐。更新时间在开始与结束时发布。
+                            if (s.title != publishedTitle) {
+                                publishedTitle = s.title
+                                sessions = sessions.toList()
+                            }
                         }
                     }
                 },
                 onDone = {
                     synchronized(accountStoreLock) {
                         if (streamOwner !== owner) return@synchronized
+                        preview?.recordCompletion(s.messages.lastOrNull())
                         persistNow(s)
                         clearStreamState()
-                        if (cookie != null && Http.authCookie == cookie) ioScope.launch { Sync.syncOnce(source) }
+                        if (cookie != null && Http.authCookie == cookie && source === store) syncAccountHistory(source)
                     }
                 },
                 onDetached = {
@@ -318,9 +425,23 @@ object AppChat {
                     }
                 },
             ),
+            preview = preview,
         )
         job = task
         task.start()
+    }
+
+    internal fun debugSsePreview(math: Boolean = false): Boolean = synchronized(accountStoreLock) {
+        if (!cn.funthrive.gravbit.BuildConfig.DEBUG || streamingId != null ||
+            accountScope != "guest" || ByokStore.isByok || !Http.authCookie.isNullOrBlank()
+        ) return false
+        newSession()
+        startAnswer(
+            if (math) "演示思考中的连续公式" else "展示一段长思考和快速输出",
+            "deepseek-flash", true, false, emptyList(), true, null,
+            DebugSsePreview(math),
+        )
+        true
     }
 
     /** 隐藏取证：本地模拟长文本流式（无网络），验证发送留白/不追底/下箭头胶囊 */
@@ -361,13 +482,11 @@ object AppChat {
                 asst.fragments[0] = Fragment.Response(body.substring(0, end))
                 asst.rev.intValue += 1
                 persistThrottled(s)
-                refresh(s)
             }
             asst.fragments[0] = Fragment.Response(body)
             asst.status = MsgStatus.FINISHED
             streamingId = null
             persistNow(s)
-            refresh(s)
         }
     }
 
@@ -375,11 +494,23 @@ object AppChat {
     /** 下拉刷新用：暴露 store（仅 sync 调用） */
     fun storeForSync(): SessionStore = store
 
-    fun reloadSessions() = synchronized(accountStoreLock) {
-        if (!this::store.isInitialized) return@synchronized
-        val live = sessions.firstOrNull { it.id == streamingId }
-        val saved = store.list()
-        sessions = sortSessions(if (live == null) saved else saved.filterNot { it.id == live.id } + live)
+    suspend fun reloadSessions(source: SessionStore = store) = sessionReload.withLock {
+        while (source === store) {
+            val revision = source.revision
+            val saved = withContext(Dispatchers.IO) { sortSessions(source.list()) }
+            val finished = withContext(Dispatchers.Main.immediate) {
+                synchronized(accountStoreLock) {
+                    if (source !== store) return@synchronized true
+                    if (source.revision != revision) return@synchronized false
+                    val liveIds = pendingStops.values.mapTo(mutableSetOf()) { it.sessionId }
+                    streamingId?.let { liveIds.add(it) }
+                    val live = sessions.filter { it.id in liveIds }
+                    sessions = if (live.isEmpty()) saved else sortSessions(saved.filterNot { it.id in liveIds } + live)
+                    true
+                }
+            }
+            if (finished) break
+        }
     }
 
     /** R9-4 编辑已发送用户消息：截断该条之后全部上下文→改写内容→重新发送（官方编辑语义=替换式；R9-修正2 支持附图） */
@@ -417,36 +548,126 @@ object AppChat {
         if (s.messages.drop(idx + 1).any { it.role == Role.ASSISTANT }) return
         val userMsg = s.messages.getOrNull(idx - 1)?.takeIf { it.role == Role.USER } ?: return
         val question = Archive.questionText(userMsg)
-        if (question.isBlank()) return
         val imgs = userMsg.fragments.filterIsInstance<Fragment.Request>().firstOrNull()?.images ?: emptyList()
+        if (question.isBlank() && imgs.none { it.state == "ready" }) return
         // 保留旧回答为分支变体（‹n/N› 可回看）
         val oldAnswer = s.messages[idx].let { m ->
             m.fragments.filterIsInstance<Fragment.Response>().joinToString("\n\n") { it.content }
         }
-        userMsg.variants.add(QaVariant(question, oldAnswer))
+        if (oldAnswer.isNotBlank()) userMsg.variants.add(QaVariant(question, oldAnswer))
         while (s.messages.size > idx) s.messages.removeAt(s.messages.size - 1)
         s.updatedAt = Archive.nowIso()
-        // R44（#061）：对齐 demo——assistant prefix 预填续写，而非清空重发
-        send(question, model, thinking, search, images = imgs, appendUser = false, prefix = oldAnswer)
+        send(question, model, thinking, search, images = imgs, appendUser = false)
     }
 
-    fun stop() = synchronized(accountStoreLock) {
+    fun stop(): Unit = synchronized(accountStoreLock) {
         val s = sessions.firstOrNull { it.id == streamingId } ?: return@synchronized
-        val answer = s.messages.lastOrNull { it.role == Role.ASSISTANT && it.status == MsgStatus.WIP }
-        answer?.stopRequested = true
-        if (answer?.pendingRequestId != null) {
-            persistNow(s)
-            if (recoveringAnswer) return@synchronized
-        } else if (answer != null) {
-            answer.status = MsgStatus.INCOMPLETE
-            persistNow(s)
+        val source = store
+        val answer = if (recoveringAnswer) pendingAnswer(s) else s.messages.lastOrNull()?.takeIf {
+            it.role == Role.ASSISTANT && it.status == MsgStatus.WIP && it.id == s.currentMessageId
         }
-        detachLocalStream()
-        recoverPendingAnswer()
+        val requestId = if (recoveringAnswer || streamConnection != null) answer?.pendingRequestId else null
+        val cookie = if (ByokStore.isByok) null else Http.authCookie?.takeIf { it.isNotBlank() }
+        val frozen = Snapshot.withMutableSnapshot {
+            val frozen = detachedSession(s)
+            if (answer != null) {
+                val stopped = answer.copy(
+                    status = MsgStatus.INCOMPLETE,
+                    fragments = CopyOnWriteArrayList(answer.fragments),
+                ).also {
+                    it.latestReminder = answer.latestReminder
+                    it.variants = answer.variants
+                    it.pendingRequestId = requestId
+                    it.stopRequested = true
+                }
+                frozen.replaceMessages(frozen.messages.map { if (it === answer) stopped else it })
+            }
+            // Cancel the reader immediately. A recovery poll may be blocked on an old GET.
+            detachLocalStream()
+            refresh(frozen)
+            frozen
+        }
+        if (requestId != null && cookie != null) queueStop(s.id, requestId, cookie)
+        ioScope.launch {
+            synchronized(accountStoreLock) {
+                if (source === store && sessions.any { it === frozen }) persistNow(frozen)
+            }
+        }
+        Unit
     }
+
+    private fun resumeStops(session: ChatSession, cookie: String) {
+        for (message in session.messages) {
+            if (!message.stopRequested) continue
+            val requestId = message.pendingRequestId ?: continue
+            queueStop(session.id, requestId, cookie)
+        }
+    }
+
+    private fun queueStop(sessionId: String, requestId: String, cookie: String) {
+        if (requestId in pendingStops) return
+        val source = store
+        val task = ioScope.async(start = CoroutineStart.LAZY) {
+            try {
+                finishStop(sessionId, requestId, cookie, source)
+            } finally {
+                synchronized(accountStoreLock) {
+                    if (pendingStops[requestId]?.result === coroutineContext[Job]) pendingStops.remove(requestId)
+                }
+            }
+        }
+        pendingStops[requestId] = PendingStop(sessionId, task)
+        task.start()
+    }
+
+    private suspend fun finishStop(sessionId: String, requestId: String, cookie: String, source: SessionStore): Boolean {
+        fun belongsToAccount() = source === store && Http.authCookie == cookie && !ByokStore.isByok
+        val started = SystemClock.elapsedRealtime()
+        var missingSince: Long? = null
+        var backoff = 150L
+        var acknowledged = false
+        while (belongsToAccount() && SystemClock.elapsedRealtime() - started < 30_000L) {
+            if (!acknowledged) acknowledged = ChatStreamRecovery.stop(sessionId, requestId, cookie)
+            coroutineContext.ensureActive()
+            val result = ChatStreamRecovery.fetch(sessionId, requestId, cookie)
+            coroutineContext.ensureActive()
+            val now = SystemClock.elapsedRealtime()
+            missingSince = if (result?.state == ChatStreamRecovery.State.MISSING) missingSince ?: now else null
+            // A stop can arrive before the original request. Give that request time to register.
+            val absent = missingSince?.let { now - it >= 1_500L } == true
+            if (result != null && (result.state.isTerminal || absent)) {
+                return synchronized(accountStoreLock) {
+                    if (!belongsToAccount()) return@synchronized false
+                    val current = sessions.firstOrNull { it.id == sessionId } ?: return@synchronized true
+                    current.serverVersion = maxOf(current.serverVersion, result.version)
+                    current.messages.firstOrNull { it.stopRequested && it.pendingRequestId == requestId }
+                        ?.let { it.pendingRequestId = null }
+                    source.save(current)
+                    true
+                }
+            }
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(if (result == null) 2_000L else 500L)
+        }
+        return false
+    }
+
+    private fun clearPendingStops() {
+        pendingStops.values.forEach { it.result.cancel() }
+        pendingStops.clear()
+    }
+
+    // A blocking read can outlive cancellation. Publish into a new session so late writes stay private.
+    private fun detachedSession(s: ChatSession) = ChatSession(
+        s.id, s.title, s.pinned, s.currentMessageId, s.insertedAt, s.updatedAt, s.messages,
+    ).also { it.serverVersion = s.serverVersion }
 
     private fun clearStreamState() {
+        foregroundProbe?.cancel()
+        foregroundProbe = null
         streamOwner = null
+        streamConnection = null
+        lastStreamFrameAt = 0L
         job = null
         recoveringAnswer = false
         streamingId = null
@@ -454,16 +675,21 @@ object AppChat {
 
     private fun detachLocalStream() {
         val previous = job
+        val connection = streamConnection
         clearStreamState()
         previous?.cancel()
+        if (connection != null) ioScope.launch { runCatching { connection.disconnect() } }
     }
 
     private fun pendingAnswer(s: ChatSession): ChatMessage? =
-        s.messages.lastOrNull { it.role == Role.ASSISTANT && it.status == MsgStatus.WIP && it.pendingRequestId != null }
+        s.messages.lastOrNull {
+            it.role == Role.ASSISTANT && it.status == MsgStatus.WIP && !it.stopRequested && it.pendingRequestId != null
+        }
 
     private fun recoverPendingAnswer(): Unit = synchronized(accountStoreLock) {
         if (streamingId != null || ByokStore.isByok || !Sync.canReadAccountHistory) return
-        if (Http.authCookie.isNullOrBlank() || accountScope == "guest" || accountScope == "byok") return
+        if (accountScope == "guest" || accountScope == "byok") return
+        val cookie = Http.authCookie?.takeIf { it.isNotBlank() } ?: return
         val s = sessions.firstOrNull { pendingAnswer(it) != null } ?: return
         val answer = pendingAnswer(s) ?: return
         val requestId = answer.pendingRequestId ?: return
@@ -472,28 +698,20 @@ object AppChat {
         streamOwner = owner
         recoveringAnswer = true
         streamingId = s.id
+        recoveryWake.tryReceive()
         job = ioScope.launch {
             var missingSince: Long? = null
-            var stopSent = false
+            var failures = 0
             while (true) {
-                val cookie = synchronized(accountStoreLock) {
-                    if (streamOwner !== owner || !Sync.canReadAccountHistory || ByokStore.isByok) null
-                    else Http.authCookie
+                synchronized(accountStoreLock) {
+                    if (streamOwner !== owner) return@launch
+                    if (source !== store || cookie != Http.authCookie || !Sync.canReadAccountHistory || ByokStore.isByok) {
+                        clearStreamState()
+                        return@launch
+                    }
                 }
-                if (cookie.isNullOrBlank()) {
-                    synchronized(accountStoreLock) { if (streamOwner === owner) clearStreamState() }
-                    return@launch
-                }
-
                 val result = ChatStreamRecovery.fetch(s.id, requestId, cookie)
-                val shouldStop = synchronized(accountStoreLock) {
-                    streamOwner === owner && cookie == Http.authCookie && Sync.canReadAccountHistory &&
-                        !ByokStore.isByok && answer.stopRequested
-                }
-                if (result?.state == ChatStreamRecovery.State.RUNNING && shouldStop && !stopSent) {
-                    stopSent = ChatStreamRecovery.stop(s.id, requestId, cookie)
-                }
-                val now = android.os.SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtime()
                 missingSince = if (result?.state == ChatStreamRecovery.State.MISSING) missingSince ?: now else null
                 val expired = missingSince?.let { now - it >= 8_000 } == true
                 val finished = synchronized(accountStoreLock) {
@@ -507,26 +725,74 @@ object AppChat {
                     } else false
                 }
                 if (finished) break
-                delay(if (result == null) 4_000 else 1_500)
+                failures = if (result == null) minOf(failures + 1, 4) else 0
+                val waitMs = if (failures == 0) 1_000L else 500L shl failures
+                withTimeoutOrNull(waitMs) { recoveryWake.receive() }
             }
             recoverPendingAnswer()
             if (source === store) syncImmediately()
         }
     }
 
+    fun checkForegroundStream(): Unit = synchronized(accountStoreLock) {
+        if (foregroundProbe?.isActive == true || recoveringAnswer || !Sync.canReadAccountHistory || ByokStore.isByok) return
+        val owner = streamOwner ?: return
+        val source = store
+        val cookie = Http.authCookie?.takeIf { it.isNotBlank() } ?: return
+        val s = sessions.firstOrNull { it.id == streamingId } ?: return
+        val requestId = pendingAnswer(s)?.pendingRequestId ?: return
+        foregroundProbe = ioScope.launch {
+            fun isCurrent() = isActive && streamOwner === owner && cookie == Http.authCookie &&
+                source === store && Sync.canReadAccountHistory && !ByokStore.isByok
+
+            var waitMs = 0L
+            while (isActive) {
+                if (waitMs > 0L) delay(waitMs)
+                val lastFrame = synchronized(accountStoreLock) {
+                    if (!isCurrent()) return@launch
+                    lastStreamFrameAt
+                }
+                if (waitMs > 0L && SystemClock.elapsedRealtime() - lastFrame < 1_000L) {
+                    waitMs = 1_000L
+                    continue
+                }
+                val result = ChatStreamRecovery.fetch(s.id, requestId, cookie)
+                val applied = synchronized(accountStoreLock) {
+                    if (!isCurrent()) return@launch
+                    val pending = pendingAnswer(s)?.takeIf { it.pendingRequestId == requestId }
+                    val stillReceiving = SystemClock.elapsedRealtime() - lastStreamFrameAt < 1_000L
+                    if (pending == null || result == null || !result.state.isTerminal || stillReceiving) {
+                        false
+                    } else {
+                        Snapshot.withMutableSnapshot {
+                            val restored = detachedSession(s)
+                            ChatStreamRecovery.applyResult(restored, pending, result)
+                            foregroundProbe = null
+                            detachLocalStream()
+                            persistNow(restored)
+                        }
+                        true
+                    }
+                }
+                if (applied) {
+                    syncImmediately()
+                    return@launch
+                }
+                waitMs = (waitMs * 2).coerceIn(1_000L, 4_000L)
+            }
+        }
+    }
+
+    fun pauseForegroundStreamCheck() = synchronized(accountStoreLock) {
+        foregroundProbe?.cancel()
+        foregroundProbe = null
+    }
+
     private fun refresh(s: ChatSession) {
-        lastRefreshAt = System.currentTimeMillis()
         sessions = sortSessions(
             sessions.map { if (it.id == s.id) s else it }
                 .let { list -> if (list.any { it.id == s.id }) list else listOf(s) + list }
         )
-    }
-
-    /** #137 D2：SSE 每个事件都排序全会话会拖垮长列表；流式期间最多 5 次/秒。 */
-    private fun refreshStreaming(s: ChatSession) {
-        val now = System.currentTimeMillis()
-        if (now - lastRefreshAt < 200) return
-        refresh(s)
     }
 
     private fun persistThrottled(s: ChatSession) {
@@ -554,44 +820,42 @@ object AppChat {
             while (true) {
                 delay(30_000)
                 try {
-                    if (cn.funthrive.gravbit.net.Sync.syncOnce(store) == "pulled") {
-                        android.os.Handler(android.os.Looper.getMainLooper()).post { reloadSessions() }
-                    }
+                    val source = store
+                    if (Sync.syncOnce(source) == "pulled") reloadSessions(source)
                 } catch (_: Exception) {
                 }
             }
         }
     }
 
-    /** 登录成功/会话恢复：立即拉一次；失败/被单飞跳过 2s 后重试一次（不等 30s tick） */
     fun syncImmediately() {
-        recoverPendingAnswer()
-        ioScope.launch {
-            fun apply(result: String) {
-                android.util.Log.d("GravbitSync", "login immediate result=$result")
-                if (result == "pulled") {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { reloadSessions() }
+        synchronized(accountStoreLock) {
+            if (Sync.canReadAccountHistory && !ByokStore.isByok) {
+                Http.authCookie?.takeIf { it.isNotBlank() }?.let { cookie ->
+                    sessions.forEach { resumeStops(it, cookie) }
                 }
             }
-            val first = cn.funthrive.gravbit.net.Sync.syncOnce(store)
-            apply(first)
-            if (first == "error" || first == "skipped") {
-                delay(2_000)
-                apply(cn.funthrive.gravbit.net.Sync.syncOnce(store))
+            if (recoveringAnswer) recoveryWake.trySend(Unit) else recoverPendingAnswer()
+        }
+        syncAccountHistory(store)
+    }
+
+    private fun syncAccountHistory(source: SessionStore) {
+        ioScope.launch {
+            for (waitMs in listOf(0L, 750L, 2_000L)) {
+                if (waitMs > 0) delay(waitMs)
+                if (source !== store || !Sync.canReadAccountHistory || ByokStore.isByok) return@launch
+                if (streamingId != null) return@launch // 回答结束或恢复完成时会再同步
+                when (Sync.syncOnce(source)) {
+                    "pulled" -> {
+                        reloadSessions(source)
+                        return@launch
+                    }
+                    "uptodate" -> return@launch
+                }
             }
         }
     }
 
-    fun syncSoon() {
-        recoverPendingAnswer()
-        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            delay(800)
-            try {
-                if (cn.funthrive.gravbit.net.Sync.syncOnce(store) == "pulled") {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { reloadSessions() }
-                }
-            } catch (_: Exception) {
-            }
-        }
-    }
+    fun syncSoon() = syncImmediately()
 }

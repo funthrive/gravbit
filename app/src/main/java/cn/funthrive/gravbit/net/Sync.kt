@@ -1,6 +1,7 @@
 package cn.funthrive.gravbit.net
 
 import cn.funthrive.gravbit.chat.Archive
+import cn.funthrive.gravbit.chat.AppChat
 import cn.funthrive.gravbit.chat.Fragment
 import cn.funthrive.gravbit.chat.MsgStatus
 import cn.funthrive.gravbit.chat.Role
@@ -10,7 +11,9 @@ import cn.funthrive.gravbit.data.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
 
@@ -24,6 +27,8 @@ object Sync {
 
     @Volatile
     private var syncing = false
+    private val pullLock = Any()
+    @Volatile private var accountEpoch = 0L
 
     /** R38（#050-②）：登录后才允许同步；换号/登出清同步态 */
     @Volatile private var accountReady = false
@@ -32,7 +37,10 @@ object Sync {
     fun onLogin() { accountReady = true }
 
     fun reset() {
-        accountReady = false
+        synchronized(pullLock) {
+            accountReady = false
+            accountEpoch++
+        }
         pendingPushIds.clear()
         tombstones.clear()
         savePending()
@@ -41,7 +49,12 @@ object Sync {
 
     /** 删除数据前先停同步（含等待在途请求结束）；余额/账号不受影响 */
     suspend fun pauseAndWait(timeoutMs: Long = 3_000L) {
-        accountReady = false
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            synchronized(pullLock) {
+                accountReady = false
+                accountEpoch++
+            }
+        }
         val deadline = System.currentTimeMillis() + timeoutMs
         while (syncing && System.currentTimeMillis() < deadline) {
             kotlinx.coroutines.delay(25L)
@@ -54,18 +67,28 @@ object Sync {
         if (cn.funthrive.gravbit.data.ByokStore.isByok) return@withContext "skipped"
         if (!accountReady) return@withContext "skipped"
         if (cn.funthrive.gravbit.chat.AppChat.streamingId != null) return@withContext "skipped"
-        if (syncing || Http.authCookie.isNullOrBlank()) return@withContext "skipped"
+        val pull = synchronized(pullLock) {
+            val cookie = Http.authCookie
+            if (syncing || !accountReady || cookie.isNullOrBlank() || store !== AppChat.storeForSync()) {
+                return@withContext "skipped"
+            }
+            syncing = true
+            AccountPull(store, cookie, accountEpoch)
+        }
         android.util.Log.d("GravbitSync", "sync once start force=$force")
-        syncing = true
         try {
-            val pulled = pullChanged(store, force)
+            val pulled = pullChanged(pull, force)
             try {
-                settingsPullStep()
+                settingsPullStep(pull)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
             val result = if (pulled > 0) "pulled" else "uptodate"
             android.util.Log.d("GravbitSync", "sync once result=$result pulled=$pulled")
             result
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             android.util.Log.d("GravbitSync", "sync once result=error")
             "error"
@@ -74,8 +97,15 @@ object Sync {
         }
     }
 
-    private suspend fun manifest(): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val resp = Http.requestJson("/sync/manifest")
+    private class AccountPull(val store: SessionStore, val cookie: String, val epoch: Long) {
+        fun current(): Boolean = accountReady && accountEpoch == epoch && Http.authCookie == cookie &&
+            store === AppChat.storeForSync()
+
+        fun commit(write: () -> Boolean): Boolean = synchronized(pullLock) { current() && write() }
+    }
+
+    private suspend fun manifest(cookie: String): JSONObject? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val resp = Http.requestJson("/sync/manifest?lite=1", sessionCookie = cookie)
         // 404=远端尚无全量基线（owner 新账号常见），401=未登录：均为正常语义，静默跳过
         if (resp.status == 404 || resp.status == 401) {
             android.util.Log.d("GravbitSync", "manifest ${resp.status} no-baseline (silent skip)")
@@ -91,17 +121,18 @@ object Sync {
      * 服务端聊天记录列表（v2 会话由 chat 端点自动落库，但当前 manifest.sessions 只含历史 chunk 会话）。
      * 用列表兜底发现新会话，避免 B 设备登录后漏掉 A 刚发的会话；元数据统一成 manifest 形状。
      */
-    private suspend fun conversationMetas(): Map<String, JSONObject> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    private suspend fun conversationMetas(cookie: String): Map<String, JSONObject> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val out = LinkedHashMap<String, JSONObject>()
-        val resp = runCatching { Http.requestJson("/api/v1/me/conversations") }.getOrNull() ?: return@withContext out
-        if (resp.status != 200) return@withContext out
-        val items = runCatching { JSONObject(resp.text()).optJSONArray("items") }.getOrNull() ?: return@withContext out
+        val resp = Http.requestJson("/api/v1/me/conversations?lite=1", sessionCookie = cookie)
+        if (resp.status != 200) throw IllegalStateException("conversation list HTTP ${resp.status}")
+        val items = JSONObject(resp.text()).getJSONArray("items")
         for (i in 0 until items.length()) {
             val it = items.optJSONObject(i) ?: continue
             val id = it.optString("id", "")
             if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) continue
             out[id] = JSONObject()
                 .put("updatedAt", it.optString("updated_at", it.optString("updatedAt", "")))
+                .put("version", it.optLong("version", -1))
                 .put("pinned", it.optBoolean("pinned", false))
                 .put("title", it.optString("title", ""))
         }
@@ -113,6 +144,8 @@ object Sync {
         id: String,
         versionHint: Long = -1L,
         importCookie: String? = null,
+        sessionCookie: String? = null,
+        strict: Boolean = false,
     ): cn.funthrive.gravbit.chat.ChatSession? =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) return@withContext null
@@ -120,8 +153,11 @@ object Sync {
             if (importCookie != null) {
                 return@withContext if (imported) fetchSessionChunk(id, versionHint, importCookie) else null
             }
-            val rich = if (imported) fetchSessionChunk(id, versionHint) else null
-            val resp = Http.requestJson("/api/v1/me/conversations/" + java.net.URLEncoder.encode(id, "UTF-8"))
+            val rich = if (imported) fetchSessionChunk(id, versionHint, sessionCookie = sessionCookie) else null
+            val resp = Http.requestJson(
+                "/api/v1/me/conversations/" + java.net.URLEncoder.encode(id, "UTF-8"),
+                sessionCookie = sessionCookie,
+            )
             if (resp.status == 200) {
                 val session = if (rich == null) {
                     sessionFromConversation(JSONObject(resp.text()), id, versionHint)
@@ -129,7 +165,7 @@ object Sync {
                     runCatching { sessionFromConversation(JSONObject(resp.text()), id, versionHint) }.getOrNull()
                 }
                 if (session != null) {
-                    enrichAttachmentMeta(session)
+                    enrichAttachmentMeta(session, sessionCookie)
                     if (rich != null) {
                         mergeRemoteMessages(rich, session)
                         rich.serverVersion = maxOf(rich.serverVersion, session.serverVersion)
@@ -144,15 +180,23 @@ object Sync {
                     return@withContext session
                 }
             }
-            if (imported) rich else fetchSessionChunk(id, versionHint)
+            if (strict && resp.status != 200 && resp.status != 404) {
+                throw IllegalStateException("conversation detail HTTP ${resp.status}")
+            }
+            if (imported) rich else fetchSessionChunk(id, versionHint, sessionCookie = sessionCookie)
         }
 
-    private fun fetchSessionChunk(id: String, versionHint: Long, importCookie: String? = null): cn.funthrive.gravbit.chat.ChatSession? {
+    private fun fetchSessionChunk(
+        id: String,
+        versionHint: Long,
+        importCookie: String? = null,
+        sessionCookie: String? = null,
+    ): cn.funthrive.gravbit.chat.ChatSession? {
         val chunk = Http.request(
             "/sync/chunk?id=" + java.net.URLEncoder.encode(id, "UTF-8"),
             readTimeoutMs = 20_000,
             followRedirects = importCookie == null,
-            sessionCookie = importCookie,
+            sessionCookie = importCookie ?: sessionCookie,
         )
         if (chunk.status != 200) return null
         val imported = ShareImport.isImportedSessionId(id)
@@ -193,7 +237,7 @@ object Sync {
                     id = mid,
                     parentId = parent,
                     role = if (role == "user") cn.funthrive.gravbit.chat.Role.USER else cn.funthrive.gravbit.chat.Role.ASSISTANT,
-                    status = if (stopped) cn.funthrive.gravbit.chat.MsgStatus.INCOMPLETE
+                    status = if (stopped || t.optBoolean("incomplete")) cn.funthrive.gravbit.chat.MsgStatus.INCOMPLETE
                     else cn.funthrive.gravbit.chat.MsgStatus.FINISHED,
                     thinkingEnabled = false,
                     searchEnabled = false,
@@ -294,7 +338,7 @@ object Sync {
      * 服务端 content/attachments 只保证 file_id；名称/字节数可从 Files API 元数据补回。
      * 旧会话缺 name/size 时，用 `GET /files/<id>` 的 filename/bytes 还原附件卡显示。
      */
-    private fun enrichAttachmentMeta(session: cn.funthrive.gravbit.chat.ChatSession) {
+    private fun enrichAttachmentMeta(session: cn.funthrive.gravbit.chat.ChatSession, sessionCookie: String?) {
         for (m in session.messages) {
             for (f in m.fragments) {
                 if (f !is cn.funthrive.gravbit.chat.Fragment.Request) continue
@@ -306,7 +350,7 @@ object Sync {
                     var mime = ""
                     for (fid in im.fileIds.ifEmpty { listOfNotNull(im.fileId) }) {
                         val resp = runCatching {
-                            Http.requestJson("/files/" + java.net.URLEncoder.encode(fid, "UTF-8"))
+                            Http.requestJson("/files/" + java.net.URLEncoder.encode(fid, "UTF-8"), sessionCookie = sessionCookie)
                         }.getOrNull() ?: continue
                         if (resp.status != 200) continue
                         val o = runCatching { JSONObject(resp.text()) }.getOrNull() ?: continue
@@ -432,6 +476,21 @@ object Sync {
         var previousLocalIndex = -1
         for (rm in remoteMsgs) {
             val text = messagePlainText(rm)
+            val nextLocal = previousLocalIndex + 1
+            val localReply = localMsgs.getOrNull(nextLocal)
+            val localQuestion = localMsgs.getOrNull(previousLocalIndex)?.takeIf { it.role == Role.USER }
+            if (rm.role == Role.ASSISTANT && localReply?.role == Role.ASSISTANT && localReply.stopRequested &&
+                localQuestion != null && localReply.parentId == localQuestion.id
+            ) {
+                val frozen = messagePlainText(localReply)
+                if (text.startsWith(frozen) || frozen.startsWith(text)) {
+                    // The server can have received more tokens before the explicit stop reached it.
+                    matched[nextLocal] = true
+                    from = nextLocal + 1
+                    previousLocalIndex = nextLocal
+                    continue
+                }
+            }
             var found = -1
             for (i in from until localMsgs.size) {
                 if (matched[i]) continue
@@ -446,7 +505,7 @@ object Sync {
             if (rm.role == Role.ASSISTANT && previousLocalIndex in 0 until li && !matched[li]) {
                 val lm = localMsgs[li]
                 val parent = localMsgs[previousLocalIndex]
-                if (lm.role == Role.ASSISTANT && parent.role == Role.USER && lm.parentId == parent.id) {
+                if (lm.role == Role.ASSISTANT && !lm.stopRequested && parent.role == Role.USER && lm.parentId == parent.id) {
                     val localText = messagePlainText(lm)
                     if (found == li && text.isNotEmpty() && rm.status == MsgStatus.FINISHED &&
                         (lm.status == MsgStatus.WIP || lm.status == MsgStatus.INCOMPLETE)
@@ -496,10 +555,16 @@ object Sync {
     }
 
     /** 拉缺失/更新的会话 + 应用远端墓碑；返回拉取数 */
-    private suspend fun pullChanged(store: SessionStore, force: Boolean): Int = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val remote = manifest() ?: return@withContext 0
+    private suspend fun pullChanged(pull: AccountPull, force: Boolean): Int = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val store = pull.store
+        val conversationList = async { conversationMetas(pull.cookie) }
+        val remote = manifest(pull.cookie) ?: JSONObject()
+        val listed = conversationList.await()
         // deleted / deleted_sessions 都先落 tombstone 并删本地，避免后续 merged 循环再把已删会话拉回
-        var pulled = applyRemoteDeletes(store, remote)
+        var pulled = synchronized(pullLock) {
+            if (!pull.current()) return@withContext 0
+            applyRemoteDeletes(store, remote)
+        }
         val remoteSessions = remote.optJSONObject("sessions") ?: JSONObject()
         // manifest.sessions 目前只覆盖 sync chunk 会话；chat 自动记录的会话只在 conversation 列表里，
         // 不合并会导致 B 设备首次登录看不到 A 刚发的会话（含附件/停止/置顶元数据）。
@@ -509,14 +574,28 @@ object Sync {
             val id = manifestKeys.next()
             if (Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) remoteSessions.optJSONObject(id)?.let { merged[id] = it }
         }
-        val listed = conversationMetas()
         for ((id, meta) in listed) {
-            if (id !in merged || (ShareImport.isImportedSessionId(id) && remoteUpdatedMs(meta) > remoteUpdatedMs(merged[id]))) {
+            if (id !in merged || remoteUpdatedMs(meta) >= remoteUpdatedMs(merged[id])) {
                 merged[id] = meta
             }
         }
         android.util.Log.d("GravbitSync", "pull merged manifest=" + merged.size + " list=" + listed.size)
-        for ((id, meta) in merged) {
+        val activeId = AppChat.activeId
+        val ordered = merged.entries.sortedWith(
+            compareByDescending<Map.Entry<String, JSONObject>> { it.key == activeId }
+                .thenByDescending { remoteUpdatedMs(it.value) },
+        )
+        var failed = false
+        suspend fun fetchDetail(id: String) = try {
+            fetchSession(id, sessionCookie = pull.cookie, strict = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+            null
+        }
+        for ((id, meta) in ordered) {
+            if (!pull.current()) break
             if (isTombstoned(id)) continue
             val remoteMs = remoteUpdatedMs(meta)
             val local = store.load(id)
@@ -525,8 +604,9 @@ object Sync {
             val localMs = Archive.parseIso(previousUpdatedAt.orEmpty())
             if (local != null) {
                 if (local.messages.any { it.pendingRequestId != null }) continue
+                val newerVersion = meta.optLong("version", -1) > local.serverVersion
                 // 远端元数据缺时间或比本地旧：不降级；本地消息/标题/置顶都不动。
-                if (remoteMs <= 0L || remoteMs < localMs) {
+                if (!newerVersion && (remoteMs <= 0L || remoteMs < localMs)) {
                     android.util.Log.d("GravbitSync", "pull skip-older id=$id remote=$remoteMs local=$localMs")
                     continue
                 }
@@ -535,9 +615,12 @@ object Sync {
                 val tail = local.messages.lastOrNull()
                 val retryTail = force && tail?.role == Role.ASSISTANT &&
                     (tail.status == MsgStatus.WIP || tail.status == MsgStatus.INCOMPLETE || assistantText(tail).isBlank())
-                val session = if (remoteMs > localMs || retryTail) runCatching { fetchSession(id) }.getOrNull() else null
+                val needsDetail = remoteMs > localMs || newerVersion || retryTail
+                val session = if (needsDetail) {
+                    fetchDetail(id) ?: continue
+                } else null
                 val sessionMs = session?.let { Archive.parseIso(it.updatedAt) } ?: 0L
-                if (session != null && sessionMs > 0L && sessionMs < localMs) {
+                if (session != null && session.serverVersion <= local.serverVersion && sessionMs > 0L && sessionMs < localMs) {
                     android.util.Log.d("GravbitSync", "pull skip-older-doc id=$id doc=$sessionMs local=$localMs")
                     continue
                 }
@@ -557,19 +640,20 @@ object Sync {
                         changed = true
                     }
                 }
-                if (changed && store.savePulled(local, previousUpdatedAt, previousVersion)) pulled++
+                if (changed && pull.commit { store.savePulled(local, previousUpdatedAt, previousVersion) }) pulled++
                 continue
             }
             // 本地无此会话：无论 manifest 是否给 updatedAt 都必须拉详情；否则新设备首登会漏会话
-            val session = fetchSession(id)
+            val session = fetchDetail(id)
             // manifest 的 updatedAt 可能比 zip 内 updated_at 早几毫秒（push-chunk 两次取时），
             // 不能用 remoteMs 卡 zip；只拒绝比本地更旧的详情，避免网页改名/置顶永远拉不下来。
             val sessionMs = session?.let { Archive.parseIso(it.updatedAt) } ?: 0L
             if (session != null && (sessionMs <= 0L || sessionMs >= localMs) && !isTombstoned(id)) {
                 applyRemoteMeta(meta, session)
-                if (store.savePulled(session, null, null)) pulled++
+                if (pull.commit { store.savePulled(session, null, null) }) pulled++
             }
         }
+        if (failed && pulled == 0) throw IllegalStateException("conversation detail fetch failed")
         pulled
     }
 
@@ -790,14 +874,18 @@ object Sync {
             PushResult(pushed, failed)
         }
 
-    private suspend fun settingsPullStep(): Unit = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    private suspend fun settingsPullStep(pull: AccountPull): Unit = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (!pull.current()) return@withContext
         val prefs = settingsPrefs ?: return@withContext
-        val resp = Http.requestJson("/sync/settings")
+        val resp = Http.requestJson("/sync/settings", sessionCookie = pull.cookie)
         if (resp.status != 200) return@withContext
         val o = JSONObject(resp.text())
         val updatedAt = o.optString("updatedAt", "")
         val remoteBlob = o.optJSONObject("blob") ?: return@withContext
-        if (updatedAt.isNotBlank() && updatedAt != prefs.getString(KEY_LAST_APPLIED, null)) {
+        synchronized(pullLock) {
+            if (!pull.current() || updatedAt.isBlank() || updatedAt == prefs.getString(KEY_LAST_APPLIED, null)) {
+                return@withContext
+            }
             // 只动本端认识的键（与 web 的 applySettingsBlob 同语义）
             remoteBlob.optString("model").takeIf { it in setOf(SettingsStore.MODEL_STANDARD, SettingsStore.MODEL_FLAGSHIP) }
                 ?.let { SettingsStore.updateModel(it) }

@@ -109,10 +109,6 @@ fun ByokSetupScreen() {
                 .padding(top = 20.dp)
                 .height(48.dp),
         ) { Text("进入") }
-        TextButton(
-            onClick = { Session.navigateBack(Screen.Login) },
-            modifier = Modifier.padding(top = 10.dp),
-        ) { Text("返回账号登录") }
         Text(
             "自带 Key 模式下，Key 与用量数据由你自行管理，本服务仅提供页面。",
             style = MaterialTheme.typography.labelSmall,

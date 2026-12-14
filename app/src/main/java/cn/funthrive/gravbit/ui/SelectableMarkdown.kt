@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -130,6 +132,7 @@ internal fun SelectionMarkdown(
     maxLines: Int = Int.MAX_VALUE,
     plain: Boolean = false,
     onOverflow: ((Boolean) -> Unit)? = null,
+    onTextLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
 ) {
     val selectionLayout = rememberTextSelection(selectionBinding)
     val annotated = renderedText ?: remember(text, style, citeResolver, plain) {
@@ -144,6 +147,7 @@ internal fun SelectionMarkdown(
         onTextLayout = {
             selectionLayout.onTextLayout(it)
             onOverflow?.invoke(it.hasVisualOverflow)
+            onTextLayout?.invoke(it)
         },
     )
 }
@@ -170,7 +174,8 @@ internal fun Modifier.conversationTextGestures(
 ): Modifier {
     if (!enabled || blocks.isEmpty()) return this
     val layout = remember(messageId) { ConversationGestureLayout() }
-    val currentBlocks = rememberUpdatedState(blocks)
+    val currentBlocks = remember { mutableStateOf(blocks, referentialEqualityPolicy()) }
+    currentBlocks.value = blocks
     val currentLongPress = rememberUpdatedState(onLongPress)
     val currentBeforeSelect = rememberUpdatedState(onBeforeSelect)
     val currentPressState = rememberUpdatedState(onPressState)

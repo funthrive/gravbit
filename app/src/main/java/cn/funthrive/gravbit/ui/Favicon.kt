@@ -30,20 +30,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.funthrive.gravbit.chat.SearchResult
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * 网站 favicon 缓存子层（R9-修正2 项1；官方 s_046/s_023/s_041：favicon 三层堆叠/工具行/搜索结果弹层）。
- * 零第三方依赖：HttpURLConnection 直取 https://<domain>/favicon.ico，
- * 内存 LruCache + filesDir/favicons 磁盘缓存；失败回退=首字母确定性彩圈（不发网络请求污染主流程）。
+ * 优先使用检索结果指定的站点图标，缺失或加载失败时读取站点的 favicon.ico。
+ * 同一个图标在搜索行和来源列表中共享内存和磁盘缓存。
  */
 object FaviconCache {
+    private const val MAX_BYTES = 256 * 1024
     private val mem = android.util.LruCache<String, Bitmap>(64)
-    private val inflight = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val locks = Array(32) { Any() }
 
     fun domainOf(url: String?): String? {
         if (url.isNullOrBlank()) return null
@@ -55,57 +59,83 @@ object FaviconCache {
         }
     }
 
-    fun cached(domain: String): Bitmap? = mem.get(domain)
+    internal fun siteIconUrl(value: String?): URL? {
+        val uri = value?.trim()?.takeIf { it.length in 1..2048 }?.let { runCatching { URI(it) }.getOrNull() }
+            ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true) || uri.host == null ||
+            uri.userInfo != null || uri.fragment != null || uri.port !in listOf(-1, 443)
+        ) return null
+        return runCatching { uri.toURL() }.getOrNull()
+    }
 
-    /** IO 线程调用；单飞防同域并发拉取 */
-    fun loadBlocking(ctx: Context, domain: String): Bitmap? {
-        mem.get(domain)?.let { return it }
-        if (!inflight.add(domain)) return null
-        try {
-            val dir = File(ctx.filesDir, "favicons")
-            if (!dir.exists()) dir.mkdirs()
-            val disk = File(dir, sha1(domain) + ".img")
-            if (disk.exists()) {
-                val b = BitmapFactory.decodeFile(disk.absolutePath)
-                if (b != null) {
-                    mem.put(domain, b)
-                    return b
+    private fun iconKey(siteIcon: URL): String = "site-icon:" + siteIcon.toExternalForm()
+
+    fun cached(domain: String?, siteIcon: URL?): Bitmap? =
+        (siteIcon?.let(::iconKey) ?: domain)?.let(mem::get)
+
+    suspend fun load(ctx: Context, domain: String?, siteIcon: URL?): Bitmap? = withContext(Dispatchers.IO) {
+        siteIcon?.let { icon -> loadCached(ctx, iconKey(icon)) { fetch(icon, followRedirects = false) } }
+            ?: domain?.let {
+                loadCached(ctx, it) {
+                    fetch(URL("https://$it/favicon.ico")) ?: fetch(URL("http://$it/favicon.ico"))
                 }
             }
-            val bytes = fetch(domain) ?: return null
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            try {
-                disk.writeBytes(bytes)
-            } catch (_: Exception) {
+    }
+
+    private fun loadCached(ctx: Context, key: String, fetchBytes: () -> ByteArray?): Bitmap? =
+        synchronized(locks[Math.floorMod(key.hashCode(), locks.size)]) {
+            mem.get(key)?.let { return@synchronized it }
+            val dir = File(ctx.filesDir, "favicons")
+            if (!dir.exists()) dir.mkdirs()
+            val disk = File(dir, sha1(key) + ".img")
+            if (disk.length() in 1L..MAX_BYTES.toLong()) {
+                val cached = runCatching { decode(disk.readBytes()) }.getOrNull()
+                if (cached != null) {
+                    mem.put(key, cached)
+                    return@synchronized cached
+                }
             }
-            mem.put(domain, bmp)
-            return bmp
+            val bytes = runCatching(fetchBytes).getOrNull() ?: return@synchronized null
+            val bitmap = decode(bytes) ?: return@synchronized null
+            runCatching { disk.writeBytes(bytes) }
+            mem.put(key, bitmap)
+            bitmap
+        }
+
+    private fun fetch(url: URL, followRedirects: Boolean = true): ByteArray? {
+        val connection = url.openConnection() as HttpURLConnection
+        return try {
+            connection.connectTimeout = 4000
+            connection.readTimeout = 4000
+            connection.instanceFollowRedirects = followRedirects
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Gravbit/1.0")
+            if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLength > MAX_BYTES) return null
+            connection.inputStream.use { input ->
+                val bytes = ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    if (bytes.size() + read > MAX_BYTES) return null
+                    bytes.write(buffer, 0, read)
+                }
+                bytes.toByteArray()
+            }
         } catch (_: Exception) {
-            return null
+            null
         } finally {
-            inflight.remove(domain)
+            connection.disconnect()
         }
     }
 
-    private fun fetch(domain: String): ByteArray? {
-        for (scheme in listOf("https", "http")) {
-            try {
-                val c = URL("$scheme://$domain/favicon.ico").openConnection() as HttpURLConnection
-                c.connectTimeout = 4000
-                c.readTimeout = 4000
-                c.instanceFollowRedirects = true
-                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Gravbit/1.0")
-                if (c.responseCode != 200) {
-                    c.disconnect()
-                    continue
-                }
-                val bytes = c.inputStream.use { it.readBytes() }
-                c.disconnect()
-                if (bytes.size in 64..262144) return bytes
-            } catch (_: Exception) {
-            }
-        }
-        return null
+    private fun decode(bytes: ByteArray): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        val edge = maxOf(options.outWidth, options.outHeight)
+        if (edge !in 1..4096) return null
+        options.inJustDecodeBounds = false
+        options.inSampleSize = Integer.highestOneBit((edge / 128).coerceAtLeast(1))
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     private fun sha1(s: String): String =
@@ -115,17 +145,14 @@ object FaviconCache {
 
 /** 内存命中同步返回，否则 IO 拉取 */
 @Composable
-fun rememberFavicon(url: String?): ImageBitmap? {
+fun rememberFavicon(url: String?, siteIcon: String?): ImageBitmap? {
     val ctx = LocalContext.current
     val domain = remember(url) { FaviconCache.domainOf(url) }
-    if (domain == null) return null
-    var bmp by remember(domain) { mutableStateOf(FaviconCache.cached(domain)?.asImageBitmap()) }
-    LaunchedEffect(domain) {
+    val iconUrl = remember(siteIcon) { FaviconCache.siteIconUrl(siteIcon) }
+    var bmp by remember(domain, siteIcon) { mutableStateOf(FaviconCache.cached(domain, iconUrl)?.asImageBitmap()) }
+    LaunchedEffect(domain, siteIcon) {
         if (bmp == null) {
-            val b = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                FaviconCache.loadBlocking(ctx, domain)
-            }
-            if (b != null) bmp = b.asImageBitmap()
+            bmp = FaviconCache.load(ctx, domain, iconUrl)?.asImageBitmap()
         }
     }
     return bmp
@@ -140,8 +167,8 @@ fun faviconFallbackColor(seed: String?): Color {
 
 /** 单个圆形 favicon（有图用图，无图=首字母彩圈；ring=白色描边区分叠放层） */
 @Composable
-fun FaviconDot(url: String?, siteName: String?, size: Dp = 16.dp, ring: Boolean = true) {
-    val bmp = rememberFavicon(url)
+fun FaviconDot(url: String?, siteName: String?, size: Dp = 16.dp, ring: Boolean = true, siteIcon: String? = null) {
+    val bmp = rememberFavicon(url, siteIcon)
     val label = siteName?.trim()?.take(1).orEmpty().ifBlank { "网" }
     val dark = cn.funthrive.gravbit.ui.theme.LocalGravbitDark.current
     val colors = androidx.compose.material3.MaterialTheme.colorScheme
@@ -169,13 +196,13 @@ fun FaviconDot(url: String?, siteName: String?, size: Dp = 16.dp, ring: Boolean 
 
 /** 三层堆叠（官方 s_046：右侧后层压左层，白色描边分隔） */
 @Composable
-fun FaviconStack(urls: List<String>, size: Dp = 16.dp, max: Int = 3) {
-    val list = urls.filter { it.isNotBlank() }.distinctBy { FaviconCache.domainOf(it) }.take(max)
+fun FaviconStack(results: List<SearchResult>, size: Dp = 16.dp, max: Int = 3) {
+    val list = results.filter { it.url.isNotBlank() }.distinctBy { FaviconCache.domainOf(it.url) }.take(max)
     if (list.isEmpty()) return
     Box(Modifier.size(width = size + (size * 0.62f) * (list.size - 1), height = size)) {
-        list.forEachIndexed { i, u ->
+        list.forEachIndexed { i, result ->
             Box(Modifier.offset(x = size * 0.62f * i)) {
-                FaviconDot(u, FaviconCache.domainOf(u), size = size)
+                FaviconDot(result.url, FaviconCache.domainOf(result.url), size = size, siteIcon = result.siteIcon)
             }
         }
     }
