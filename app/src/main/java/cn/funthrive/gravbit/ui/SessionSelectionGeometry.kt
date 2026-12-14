@@ -10,6 +10,7 @@ internal object SessionSelectionGeometry {
         viewportTopY: Float,
         viewportBottomY: Float,
     ): Float? {
+        if (viewportBottomY - viewportTopY < 1f) return null
         if (rowBottomY <= viewportTopY || rowTopY >= viewportBottomY) return null
         val clamped = circleY(rowContentTopY, viewportTopY)
         // 行尾内边距也可能只露出 1px；此时首行已越过视口，仍保留圆框并钉在最后可见像素。

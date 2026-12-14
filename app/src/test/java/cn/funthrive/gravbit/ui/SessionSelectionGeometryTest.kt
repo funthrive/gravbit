@@ -19,6 +19,12 @@ class SessionSelectionGeometryTest {
         assertNull(SessionSelectionGeometry.visibleCircleY(600f, 600f, 610f, 100f, 500f))
     }
 
+    @Test fun viewportShorterThanOnePixelHasNoCircle() {
+        assertNull(SessionSelectionGeometry.visibleCircleY(80f, 95f, 120f, 100f, 100f))
+        assertNull(SessionSelectionGeometry.visibleCircleY(80f, 95f, 120f, 100f, 100.5f))
+        assertEquals(100f, SessionSelectionGeometry.visibleCircleY(80f, 95f, 120f, 100f, 101f)!!, 0f)
+    }
+
     @Test fun bottomPaddingSliverStillHasCircle() {
         assertEquals(499f, SessionSelectionGeometry.visibleCircleY(490f, 505f, 510f, 100f, 500f)!!, 0f)
     }

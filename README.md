@@ -12,6 +12,8 @@
   <br><sub>Android 7.0 及以上</sub>
 </p>
 
+> 官网 APK 与 GitHub 源码是不同的更新渠道，版本可能不同。官网 APK 的实际版本以安装后显示的版本为准；从本仓库构建的 Android 版本以 [app/build.gradle.kts](app/build.gradle.kts) 为准。
+
 ## 自带 API Key
 
 1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。
@@ -59,7 +61,9 @@ pnpm type
 pnpm build
 ```
 
-本地 Key 设置入口为 `http://127.0.0.1:8090/byok/app`。生产构建输出在 `web/dist/`。独立页面模板位于 [web/public-pages/](web/public-pages/)。
+本地 Key 设置入口为 [`http://127.0.0.1:8090/byok/app`](http://127.0.0.1:8090/byok/app)。保持 `pnpm dev` 运行，在浏览器打开该地址；看到自带 Key 的设置界面，就完成了不需要账号或 API Key 的页面冒烟检查。此检查不验证模型回复、登录、同步或计费；后几项依赖平台服务。
+
+生产构建输出在 `web/dist/`。独立页面模板位于 [web/public-pages/](web/public-pages/)；`pnpm test` 检查这些模板，不替代浏览器冒烟检查。
 
 </details>
 
@@ -68,3 +72,7 @@ Gravbit 源码遵循 [Apache License 2.0](LICENSE)。网页使用的上游 chat-
 ## 技术交流
 
 在 QQ 搜索群号 `1137163217` 加入 Gravbit 技术交流群。也可以在 GitHub 提交[问题反馈](https://github.com/funthrive/gravbit/issues/new)。
+
+提交问题时，请注明是网页还是安卓、浏览器或 Android 版本、可复现的步骤，以及预期与实际结果。公开 Issue 只贴脱敏后的最小示例；不要上传 API Key、Cookie、登录凭据、私密对话或带个人信息的截图。
+
+提交代码改动前，按上面的命令跑一次对应端的构建和测试，并在 Pull Request 里写明验证了哪些步骤。
