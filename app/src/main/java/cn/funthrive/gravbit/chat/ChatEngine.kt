@@ -353,11 +353,15 @@ object ChatEngine {
         var thinkStartAt = 0L
         val respBuf = StringBuilder()
         val thinkBuf = StringBuilder()
-        var lastPublishAt = 0L
-        fun publishDelta(force: Boolean = false) {
-            val now = System.currentTimeMillis()
-            if (!force && now - lastPublishAt < 50L) return
-            lastPublishAt = now
+        val frameCadence = StreamFrameCadence()
+        var visibleTextPublished = false
+
+        fun publishDelta(text: String): Boolean {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val hasVisibleText = frameCadence.addText(text)
+            if (frameCadence.deadline(now, urgent = hasVisibleText && !visibleTextPublished) > now) return false
+            visibleTextPublished = visibleTextPublished || hasVisibleText
+            frameCadence.published(now)
             currentResponse?.let { r ->
                 if (respBuf.length != r.content.length) {
                     val next = r.copy(content = respBuf.toString())
@@ -373,6 +377,7 @@ object ChatEngine {
                 }
             }
             assistant.rev.intValue += 1
+            return true
         }
 
         fun finalizeBlocks() {
@@ -677,14 +682,17 @@ object ChatEngine {
                                             )
                                         }
                                         val delta = obj?.optJSONObject("delta") ?: continue@loop
+                                        var notifyUpdate = true
                                         when (delta.optString("type")) {
                                             "text_delta" -> currentResponse?.let {
-                                                respBuf.append(delta.optString("text"))
-                                                publishDelta()
+                                                val text = delta.optString("text")
+                                                respBuf.append(text)
+                                                notifyUpdate = publishDelta(text)
                                             }
                                             "thinking_delta" -> currentThink?.let {
-                                                thinkBuf.append(delta.optString("thinking"))
-                                                publishDelta()
+                                                val text = delta.optString("thinking")
+                                                thinkBuf.append(text)
+                                                notifyUpdate = publishDelta(text)
                                             }
                                             "citations_delta" -> {
                                                 val cit = delta.optJSONObject("citation")
@@ -708,6 +716,7 @@ object ChatEngine {
                                             }
                                             // signature_delta：归档不保留签名，忽略
                                         }
+                                        if (!notifyUpdate) continue@loop
                                     }
                                     "content_block_stop" -> finalizeBlocks()
                                     "message_delta" -> {
