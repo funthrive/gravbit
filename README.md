@@ -20,6 +20,8 @@
 
 ## 下载与源码版本
 
+想在 Android 上只用自己的 Key、不要官网账号？查看 [Android 1.2.16 BYOK 源码预览](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md)。它可与官网 APK 共存，不是官网安装包或更新。
+
 [官方下载页](https://chatbot.funthrive.cn/dl/gravbit)显示当前 Android 安装包的版本。GitHub 的默认分支是公开源码，不保证与官网下载的 APK 对应；也不要把本地调试包当作官方更新包。想了解该选哪个版本，见[安装与构建说明](docs/BUILD.md)。
 
 ## 看源码
