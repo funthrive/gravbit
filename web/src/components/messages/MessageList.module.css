@@ -35,3 +35,51 @@
   margin: 0 auto;
   padding-bottom: 24px;
 }
+
+/* Anchor the control to the composer, outside the text's measured flow. */
+.composerDock {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  flex: none;
+  margin-top: auto;
+}
+
+.latest {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1, Canvas);
+  color: var(--dsw-alias-label-primary, CanvasText);
+  box-shadow: 0 3px 14px rgb(25 43 82 / 12%);
+  cursor: pointer;
+  animation: reader-control-in 140ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+.latest svg { width: 19px; height: 19px; }
+.latest:hover { border-color: currentColor; }
+
+.latest:focus-visible,
+.container:focus-visible,
+.scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+@keyframes reader-control-in {
+  from { opacity: 0; transform: translate(-50%, 5px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .latest { animation: none; }
+}

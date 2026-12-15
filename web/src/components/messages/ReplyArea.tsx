@@ -1,11 +1,10 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   IconBrowseOutline16,
   IconBrowseWarningOutline16,
   IconChevronDownOutline14,
-  IconChevronRightOutline14,
   IconCheckedOutline14,
   IconCloseFill14,
   IconLinkOutline16,
@@ -66,6 +65,7 @@ export const ReplyArea = memo(function ReplyArea({
 }) {
   useTranslate()
   const [open, setOpen] = useState(true)
+  const stepsId = useId()
   const titleActive = streaming && !hasResponse
   useTicker(titleActive, 1000)
   if (view.steps.length === 0 && !(message.thinking && streaming)) {
@@ -78,17 +78,26 @@ export const ReplyArea = memo(function ReplyArea({
   return (
     <div className={styles.area}>
       {title ? (
-        <div className={styles.title} onClick={() => setOpen((value) => !value)}>
+        <button
+          type="button"
+          className={styles.title}
+          aria-expanded={open}
+          aria-controls={stepsId}
+          data-transcript-disclosure
+          data-thinking-active={titleActive}
+          onClick={() => setOpen((value) => !value)}
+        >
           <span className={clsx(styles.titleIcon, stopped && styles.stoppedIcon)}>
             <IconThinkOutline16 />
           </span>
-          <span className={clsx(styles.titleText, titleActive && styles.shimmer)}>{title}</span>
-          {open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
-        </div>
+          <span className={clsx(styles.titleText, titleActive && styles.thinkingActive)}>{title}</span>
+          <span className={styles.disclosureArrow} data-open={open} aria-hidden="true">
+            <IconChevronDownOutline14 />
+          </span>
+        </button>
       ) : null}
-      {open || !title ? (
-        <div className={styles.steps}>
-          {view.steps.map((step, index) => (
+      <div id={stepsId} className={styles.steps} hidden={!open && !!title}>
+        {(open || !title) && view.steps.map((step, index) => (
             <StepItem
               key={stepKey(step, index)}
               step={step}
@@ -97,9 +106,8 @@ export const ReplyArea = memo(function ReplyArea({
               streaming={streaming}
               isLast={index === view.steps.length - 1}
             />
-          ))}
-        </div>
-      ) : null}
+        ))}
+      </div>
     </div>
   )
 })

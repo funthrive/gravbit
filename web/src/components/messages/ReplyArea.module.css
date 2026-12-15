@@ -10,12 +10,19 @@
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   user-select: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  text-align: start;
   transition: color 0.2s;
 
   &:hover {
     color: var(--dsw-alias-label-primary);
   }
 }
+
+.title:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .titleIcon {
   display: flex;
@@ -32,28 +39,40 @@
   font: var(--dsw-font-markdown-base);
 }
 
-.shimmer {
-  color: transparent;
-  background: linear-gradient(
-      90deg,
-      var(--dsw-alias-label-secondary) 0%,
-      var(--dsw-alias-label-secondary) 40%,
-      var(--dsw-alias-label-caption) 50%,
-      var(--dsw-alias-label-secondary) 60%,
-      var(--dsw-alias-label-secondary) 100%
-    )
-    0 0 / 300% 100%;
-  background-clip: text;
-  animation: shimmer 2s ease-out infinite;
+.titleText {
+  position: relative;
+  margin-inline-end: 15px;
 }
 
-@keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
+.thinkingActive::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: -10px;
+  top: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary);
+  opacity: .72;
+  animation: thinking-signal 1.45s ease-in-out infinite alternate;
+}
+
+.disclosureArrow {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform 145ms cubic-bezier(.2, .7, .3, 1);
+}
+
+.disclosureArrow[data-open="true"] { transform: rotate(0); }
+
+@keyframes thinking-signal {
+  from { opacity: .44; transform: scale(.78); }
+  to { opacity: .9; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinkingActive::after { animation: none; }
+  .disclosureArrow, .title { transition: none; }
 }
 
 .withLine,

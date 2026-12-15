@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
+import { useTranslate } from '../../i18n/index.js'
+import { IconChevronDownOutline14 } from '../base/icons.js'
+import { useTranscriptPosition } from './useTranscriptPosition.js'
 import {
   buildMessageVersions,
   getVisibleMessages,
@@ -31,8 +34,6 @@ const getUploadRetryId = (messages: Message[], streaming: boolean) => {
 }
 import styles from './MessageList.module.css'
 
-/** 距底部小于该值时视为在底部，流式内容增长时跟随 */
-const STICKY_THRESHOLD = 40
 const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
 
 const previousQuestion = (messages: Message[], index: number) => {
@@ -55,10 +56,12 @@ export const MessageList = ({
   footer: React.ReactNode
 }) => {
   const isMobile = useIsMobile()
+  const t = useTranslate()
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const stickyRef = useRef(true)
-  const scrollTopRef = useRef(0)
+  const previous = useRef<{ sessionId: string; lastId?: string; streaming: boolean }>()
+  const { showLatest, resume, pause, updateAnchor, requestEnd, finish } =
+    useTranscriptPosition(scrollRef, contentRef, isMobile, streaming)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
   const messages = getVisibleMessages(session)
   const [previousVersions, setPreviousVersions] = useState(() =>
@@ -72,29 +75,10 @@ export const MessageList = ({
     setPreviousVersions(versions)
   }
   const lastMessageId = messages.at(-1)?.id
-  const scrollToBottom = useCallback(() => {
-    const el = scrollRef.current
-    if (el && stickyRef.current) {
-      el.scrollTop = el.scrollHeight
-      scrollTopRef.current = el.scrollTop
-    }
-  }, [])
-
-  // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
-  useLayoutEffect(() => {
-    const content = contentRef.current
-    const scroll = scrollRef.current
-    if (!content || !scroll) {
-      return
-    }
-    const observer = new ResizeObserver(scrollToBottom)
-    observer.observe(content)
-    observer.observe(scroll)
-    return () => observer.disconnect()
-  }, [isMobile, scrollToBottom])
-
   // 切换版本后将选择器留在原位置，避免回答长短变化导致操作区跳出视口。
   useLayoutEffect(() => {
+    const old = previous.current
+    previous.current = { sessionId: session.id, lastId: lastMessageId, streaming }
     const anchor = restoreScrollRef.current
     const scroll = scrollRef.current
     if (anchor && scroll) {
@@ -105,11 +89,12 @@ export const MessageList = ({
         scroll.scrollTop += switcher.getBoundingClientRect().top - anchor.top
       }
       restoreScrollRef.current = null
+      updateAnchor()
       return
     }
-    stickyRef.current = true
-    scrollToBottom()
-  }, [session.id, lastMessageId, scrollToBottom])
+    if (!old || old.sessionId !== session.id || (streaming && old.lastId !== lastMessageId)) resume()
+    else if (old.streaming && !streaming) finish()
+  }, [session.id, lastMessageId, streaming, resume, finish, updateAnchor])
 
   useEffect(closeSearchPanel, [session.id, lastMessageId])
 
@@ -119,44 +104,31 @@ export const MessageList = ({
         return
       }
       restoreScrollRef.current = { messageId, top: anchorTop }
-      stickyRef.current = false
+      pause()
       closeSearchPanel()
       selectMessageVersion(session.id, messageId)
     },
-    [session.id, streaming]
+    [session.id, streaming, pause]
   )
-
-  // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (!el) {
-      return
-    }
-    if (stickyRef.current) {
-      scrollToBottom()
-    } else {
-      el.scrollTop = scrollTopRef.current
-    }
-    const onScroll = () => {
-      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
-      // 仅在用户向上滚动时停止跟随底部，布局或内容增高时保持跟随状态。
-      if (nearBottom) {
-        stickyRef.current = true
-      } else if (el.scrollTop < scrollTopRef.current) {
-        stickyRef.current = false
-      }
-      scrollTopRef.current = el.scrollTop
-    }
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => el.removeEventListener('scroll', onScroll)
-  }, [isMobile, scrollToBottom])
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
   return (
-    <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
-        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
+    <ScrollToBottomContext.Provider value={requestEnd}>
+      <div
+        ref={isMobile ? undefined : scrollRef}
+        className={styles.container}
+        tabIndex={isMobile ? undefined : 0}
+        role={isMobile ? undefined : 'region'}
+        aria-label={isMobile ? undefined : t('transcriptRegion')}
+      >
+        <div
+          ref={isMobile ? scrollRef : undefined}
+          className={styles.scroll}
+          tabIndex={isMobile ? 0 : undefined}
+          role={isMobile ? 'region' : undefined}
+          aria-label={isMobile ? t('transcriptRegion') : undefined}
+        >
           <div ref={contentRef} className={styles.column}>
             <MessageSelection session={session}>
               {messages.map((message, index) =>
@@ -195,7 +167,23 @@ export const MessageList = ({
             </MessageSelection>
           </div>
         </div>
-        {footer}
+        <div className={styles.composerDock}>
+          {showLatest && (
+            <button
+              type="button"
+              className={styles.latest}
+              aria-label={t('returnToLatest')}
+              title={t('returnToLatest')}
+              onClick={() => {
+                scrollRef.current?.focus({ preventScroll: true })
+                resume()
+              }}
+            >
+              <IconChevronDownOutline14 />
+            </button>
+          )}
+          {footer}
+        </div>
       </div>
     </ScrollToBottomContext.Provider>
   )
