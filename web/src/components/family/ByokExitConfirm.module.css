@@ -1,0 +1,14 @@
+.dialog {
+  width: 420px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.text {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+.notice {
+  margin: 8px 0 0;
+}

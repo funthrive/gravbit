@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../app/theme.js'
 import { useTranslate } from '../../i18n/index.js'
 import { Button } from '../base/Button.js'
+import { ByokExitConfirm } from './ByokExitConfirm.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
@@ -64,6 +65,8 @@ export const FamilyAvatarMenu = () => {
   const nickname = useFamilyAccount((state) => state.nickname)
   const update = useUpdateCheck((state) => state)
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const [byokClearOpen, setByokClearOpen] = useState(false)
   const [open, setOpen] = useState(false)
   // P0-2（统括全案批准）：双卡常驻 → Download 行 hover ~120ms 延迟右侧浮出 QR 卡、移开 ~150ms 消隐（官方 tooltip 机制等效）
   const [qrShow, setQrShow] = useState(false)
@@ -143,14 +146,12 @@ export const FamilyAvatarMenu = () => {
     if (loggingOut) {
       return
     }
-    setLoggingOut(true)
     if (isByok) {
-      // BYOK：清除本地 Key+模式标记，并清空本机历史（W-13：BYOK 与平台数据分开），回登录入口
-      exitByok()
-      await clearAllAccountData()
-      location.assign('/login')
+      setOpen(false)
+      setByokClearOpen(true)
       return
     }
+    setLoggingOut(true)
     try {
       // W-14（令 #052）：与 Settings 账户页统一走 logout()（内部先清本地全部数据再跳 /login）
       await familyLogout()
@@ -168,6 +169,7 @@ export const FamilyAvatarMenu = () => {
     <div ref={rootRef} className={menuStyles.root}>
       {/* 触发：头像+用户名（官方形态）；红点在头像右上（逻辑不变） */}
       <button
+        ref={menuButton}
         type="button"
         className={menuStyles.trigger}
         aria-haspopup="menu"
@@ -256,6 +258,20 @@ export const FamilyAvatarMenu = () => {
         )}
         <div className={menuStyles.qrCaption}>{t('qrCaption')}</div>
       </div>
+      {byokClearOpen ? (
+        <ByokExitConfirm
+          kind="clear-device"
+          onCancel={() => {
+            setByokClearOpen(false)
+            menuButton.current?.focus()
+          }}
+          onConfirm={async () => {
+            exitByok()
+            await clearAllAccountData()
+            location.assign('/login')
+          }}
+        />
+      ) : null}
       {/* 帮助与反馈小弹层 */}
       {helpOpen ? (
         <Modal
@@ -270,13 +286,13 @@ export const FamilyAvatarMenu = () => {
         >
           <div className={menuStyles.helpBody}>
             <span className={menuStyles.helpHint}>{t('menuHelpEmailHint')}</span>
-            <a href="mailto:poxiaozg@foxmail.com" className={menuStyles.helpLink}>
-              poxiaozg@foxmail.com
+            <a href="https://github.com/funthrive/gravbit/issues/new/choose" className={menuStyles.helpLink}>
+              {t('menuProjectIssues')}
             </a>
             <p className={menuStyles.helpReport}>
               {t('menuReportAbuse')}
-              <a href="mailto:poxiaozg@foxmail.com" className={menuStyles.helpLink}>
-                poxiaozg@foxmail.com
+              <a href="https://chatbot.funthrive.cn/privacy" className={menuStyles.helpLink}>
+                {t('menuHostedContact')}
               </a>
             </p>
           </div>

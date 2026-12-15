@@ -13,6 +13,7 @@ import {
 } from '../../services/family/membership.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
+import { ByokExitConfirm } from './ByokExitConfirm.js'
 import { showToast } from '../base/toastState.js'
 import { openSettings, openUsageStats } from '../settings/settingsDialogState.js'
 import { openMigrationWizard } from './migrationState.js'
@@ -214,7 +215,7 @@ const ReportAbuseLine = () => {
   return (
     <div className={styles.reportAbuse}>
       {t('accountReportAbuseBefore')}
-      <a href="mailto:poxiaozg@foxmail.com">poxiaozg@foxmail.com</a>
+      <a href="https://chatbot.funthrive.cn/privacy">{t('menuHostedContact')}</a>
       {t('accountReportAbuseAfter')}
     </div>
   )
@@ -223,6 +224,8 @@ const ReportAbuseLine = () => {
 /** 设置里的账户页：BYOK 模式=仅密钥管理+切换平台；平台模式=余额概览+兑值码+记录+充值+价格+隐私+版本+退出 */
 const ByokSection = () => {
   const t = useTranslate()
+  const [confirmSwitch, setConfirmSwitch] = useState(false)
+  const switchButton = useRef<HTMLButtonElement | null>(null)
   const apiKey = useSettings((state) => state.apiKey)
   return (
     <>
@@ -278,15 +281,28 @@ const ByokSection = () => {
             variant="outlined"
             size="m"
             className={styles.cellButton}
-            onClick={() => {
-              exitByok()
-              location.assign('/login')
+            onClick={(event) => {
+              switchButton.current = event.currentTarget
+              setConfirmSwitch(true)
             }}
           >
             {t('byokSwitchPlatform')}
           </Button>
         }
       />
+      {confirmSwitch ? (
+        <ByokExitConfirm
+          kind="switch-account"
+          onCancel={() => {
+            setConfirmSwitch(false)
+            switchButton.current?.focus()
+          }}
+          onConfirm={() => {
+            exitByok()
+            location.assign('/login')
+          }}
+        />
+      ) : null}
       <ReportAbuseLine />
     </>
   )
