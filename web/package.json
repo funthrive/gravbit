@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "node scripts/build.mjs dev",
     "build": "node scripts/build.mjs",
-    "test": "node --test public-pages/*.test.mjs",
+    "dev:self-hosted": "node scripts/build.mjs dev --self-hosted",
+    "build:self-hosted": "node scripts/build.mjs build --self-hosted",
+    "test": "node --test public-pages/*.test.mjs tests/*.test.mjs",
     "type": "tsc -p tsconfig.json",
     "lint": "oxlint src rspack.config.ts",
     "format": "oxfmt --write ."

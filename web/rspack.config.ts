@@ -7,6 +7,7 @@ const dev = process.env.NODE_ENV !== 'production'
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
 const root = path.dirname(fileURLToPath(import.meta.url))
 const edition = 'family'
+const standalone = process.env.GRAVBIT_SELF_HOSTED === '1'
 
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',
@@ -47,13 +48,13 @@ const resolveApiOrigin = (origin: string): string => {
 
 /** 创建构建配置，支持自定义 API 地址和开发服务器选项 */
 export const createConfig = ({
-  apiOrigin = resolveApiOrigin(process.env.JINGLIAO_API_ORIGIN || FAMILY_PROD_API_ORIGIN),
+  apiOrigin = standalone ? '' : resolveApiOrigin(process.env.JINGLIAO_API_ORIGIN || FAMILY_PROD_API_ORIGIN),
   devServer,
 }: ConfigOptions = {}): Configuration => ({
   mode: dev ? 'development' : 'production',
   entry: './src/main.tsx',
   output: {
-    path: path.resolve(root, 'dist'),
+    path: path.resolve(root, standalone ? 'dist-self-hosted' : 'dist'),
     // 使用绝对路径，避免 /byok/app 把静态资源请求解析到 /byok/static。
     publicPath: '/',
     filename: 'static/js/[name].[contenthash:8].js',
@@ -101,7 +102,8 @@ export const createConfig = ({
       scriptLoading: 'defer',
     }),
     new rspack.DefinePlugin({
-      __API_ORIGIN__: JSON.stringify(apiOrigin),
+      __API_ORIGIN__: JSON.stringify(standalone ? '' : apiOrigin),
+      __GRAVBIT_STANDALONE__: JSON.stringify(standalone),
       __JINGLIAO_EDITION__: JSON.stringify(edition),
     }),
     new rspack.CopyRspackPlugin({

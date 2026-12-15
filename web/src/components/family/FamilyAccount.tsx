@@ -258,52 +258,56 @@ const ByokSection = () => {
           </div>
         </div>
       </div>
-      <SettingCell
-        label={t('migrateEntry')}
-        status={null}
-        action={
-          <Button
-            variant="outlined"
-            size="m"
-            className={styles.cellButton}
-            onClick={() => openMigrationWizard()}
-          >
-            {t('migrateEntry')}
-          </Button>
-        }
-      />
-      <SettingCell
-        label={t('byokSwitchPlatform')}
-        status={null}
-        description={t('loginWillClearKey')}
-        action={
-          <Button
-            variant="outlined"
-            size="m"
-            className={styles.cellButton}
-            onClick={(event) => {
-              switchButton.current = event.currentTarget
-              setConfirmSwitch(true)
-            }}
-          >
-            {t('byokSwitchPlatform')}
-          </Button>
-        }
-      />
-      {confirmSwitch ? (
-        <ByokExitConfirm
-          kind="switch-account"
-          onCancel={() => {
-            setConfirmSwitch(false)
-            switchButton.current?.focus()
-          }}
-          onConfirm={() => {
-            exitByok()
-            location.assign('/login')
-          }}
-        />
+      {!__GRAVBIT_STANDALONE__ ? (
+        <>
+          <SettingCell
+            label={t('migrateEntry')}
+            status={null}
+            action={
+              <Button
+                variant="outlined"
+                size="m"
+                className={styles.cellButton}
+                onClick={() => openMigrationWizard()}
+              >
+                {t('migrateEntry')}
+              </Button>
+            }
+          />
+          <SettingCell
+            label={t('byokSwitchPlatform')}
+            status={null}
+            description={t('loginWillClearKey')}
+            action={
+              <Button
+                variant="outlined"
+                size="m"
+                className={styles.cellButton}
+                onClick={(event) => {
+                  switchButton.current = event.currentTarget
+                  setConfirmSwitch(true)
+                }}
+              >
+                {t('byokSwitchPlatform')}
+              </Button>
+            }
+          />
+          {confirmSwitch ? (
+            <ByokExitConfirm
+              kind="switch-account"
+              onCancel={() => {
+                setConfirmSwitch(false)
+                switchButton.current?.focus()
+              }}
+              onConfirm={() => {
+                exitByok()
+                location.assign('/login')
+              }}
+            />
+          ) : null}
+          <ReportAbuseLine />
+        </>
       ) : null}
-      <ReportAbuseLine />
     </>
   )
 }
@@ -1195,13 +1199,13 @@ const PlatformSection = ({ onOpenMembership }: { onOpenMembership: () => void })
             </>
           )}
           <div className={styles.claimBox}>
-            <div className={styles.claimLabel}>已转账？填支付宝订单号</div>
+            <div className={styles.claimLabel}>{t('claimAlreadyTransferred')}</div>
             <div className={styles.claimRow}>
               <input
                 className={styles.claimInput}
                 inputMode="numeric"
                 maxLength={40}
-                placeholder="支付宝订单号"
+                placeholder={t('claimOrderPlaceholder')}
                 value={claimTradeNo}
                 onChange={(event) => {
                   setClaimTradeNo(event.target.value.replace(/\s+/g, ''))
@@ -1213,7 +1217,7 @@ const PlatformSection = ({ onOpenMembership }: { onOpenMembership: () => void })
               </Button>
             </div>
             <div className={styles.claimHints}>
-              <div>账单详情里的“订单号”，不是商家订单号</div>
+              <div>{t('claimOrderFieldHint')}</div>
             </div>
             {claimMsg ? (
               <div className={claimOk ? styles.confirm : styles.error}>

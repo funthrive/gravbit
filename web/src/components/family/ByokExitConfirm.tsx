@@ -88,7 +88,9 @@ export const ByokExitConfirm = ({
         </>
       }
     >
-      <p className={styles.text}>{t(clearDevice ? 'byokExitClearText' : 'byokExitSwitchText')}</p>
+      <p className={styles.text}>{t(clearDevice
+        ? (__GRAVBIT_STANDALONE__ ? 'byokExitStandaloneClearText' : 'byokExitClearText')
+        : 'byokExitSwitchText')}</p>
       <p className={styles.text}>{t('byokExitExportDetails')}</p>
       <Button
         variant="outlined"

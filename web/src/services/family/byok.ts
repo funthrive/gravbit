@@ -15,7 +15,9 @@ export const KEY_CLEAR_PENDING = 'chat-demo:key-clear-pending'
 export type GravbitMode = 'platform' | 'byok'
 
 export const getMode = (): GravbitMode =>
-  __JINGLIAO_EDITION__ === 'family' && localStorage.getItem(MODE_KEY) === 'byok' ? 'byok' : 'platform'
+  __GRAVBIT_STANDALONE__ ||
+  (__JINGLIAO_EDITION__ === 'family' && localStorage.getItem(MODE_KEY) === 'byok')
+    ? 'byok' : 'platform'
 
 /** Invalidate in-flight account writes in all tabs before changing shared account data. */
 export const invalidateAccountData = (): void => {
@@ -29,6 +31,10 @@ export const invalidateAccountData = (): void => {
 /** 本机是否存有 Key（/byok 与迁移登录前提示用） */
 export const hasSavedKey = (): boolean => {
   try {
+    if (__GRAVBIT_STANDALONE__) {
+      return [localStorage.getItem(API_KEY), localStorage.getItem(BYOK_KEY_BACKUP)]
+        .some((key) => Boolean(key?.trim()) && key !== PLATFORM_PLACEHOLDER_KEY)
+    }
     return localStorage.getItem(API_KEY) !== null || localStorage.getItem(BYOK_KEY_BACKUP) !== null
   } catch {
     return false

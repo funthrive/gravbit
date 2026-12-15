@@ -49,7 +49,6 @@ import {
 export const App = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
-  const locale = useSettings((state) => state.locale)
   // 移动端侧边栏以独立抽屉管理开合状态
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
   const ready = useChatStore((state) => state.ready)
@@ -86,10 +85,6 @@ export const App = () => {
   // #229：只在 App 真正挂载时启动自动同步；ByokSetup key 输入页不启动任何 gate 定时器
   useEffect(startAutoSync, [])
 
-  useEffect(() => {
-    document.documentElement.lang = locale
-  }, [locale])
-
   // #227 反向：BYOK 模式下 gate 会把 api-key 覆写成占位 Key，启动时从备份恢复用户 Key。
   // 若刚从 /login 登录回来，则按互斥规则退出 BYOK、清 Key，并提示一次。
   useEffect(() => {
@@ -102,7 +97,7 @@ export const App = () => {
     } catch {
       fromLogin = false
     }
-    if (fromLogin) {
+    if (!__GRAVBIT_STANDALONE__ && fromLogin) {
       exitByok()
       try {
         sessionStorage.setItem(KEY_CLEAR_PENDING, '1')

@@ -64,7 +64,12 @@
   background: var(--dsw-alias-bg-layer-2);
 }
 
+.byokLanguage {
+  align-self: flex-end;
+}
+
 .byokTitle {
+  margin: 0;
   font-size: 18px;
   font-weight: 600;
 }

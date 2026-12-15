@@ -24,7 +24,6 @@ import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
 import {
   isChineseBrowser,
-  setLocale,
   setLocation,
   setModel,
   setSafetyCheck,
@@ -52,6 +51,7 @@ import { closeSettings, closeUsageStats, useSettingsDialog, type SettingsSection
 import { AccountSection } from '../family/FamilyAccount.js'
 import { UsageStatsPage } from '../family/UsageStats.js'
 import styles from './Settings.module.css'
+import { LanguagePicker } from './LanguagePicker.js'
 
 /**
  * 设置弹窗：分「通用设置」（主题、语言、朗读音色、位置）与「数据管理」（API Key、导入、导出、删除）。
@@ -74,7 +74,7 @@ const sections: { value: SettingsSection; label: TranslationKey; icon: ReactNode
     ? [
         {
           value: 'account',
-          label: 'settingDialogAsideAccountOptionLabel',
+          label: __GRAVBIT_STANDALONE__ ? 'byokKeyLabel' : 'settingDialogAsideAccountOptionLabel',
           icon: <IconDataOutline16 />,
         } as const,
       ]
@@ -495,26 +495,10 @@ const ModelSetting = () => {
   )
 }
 
-/** JSON 输出开关：模型以 JSON 格式回答 */
 const LocaleSetting = () => {
   const t = useTranslate()
-  const locale = useSettings((state) => state.locale)
   return (
-    <SettingCell
-      label={t('settingsLocalePreference')}
-      status={null}
-      action={
-        <Select
-          ariaLabel={t('settingsLocalePreference')}
-          value={locale}
-          options={[
-            { value: 'zh-CN', label: t('settingsLocaleZhCN'), lang: 'zh-CN' },
-            { value: 'en-US', label: t('settingsLocaleEnUS'), lang: 'en' },
-          ]}
-          onChange={setLocale}
-        />
-      }
-    />
+    <SettingCell label={t('settingsLocalePreference')} status={null} action={<LanguagePicker />} />
   )
 }
 

@@ -4,7 +4,18 @@ export type { ChatModel }
 import type { TtsVoice } from './api/speech.js'
 import { normalizeLocation, type UserLocation } from './location.js'
 
-export type Locale = 'zh-CN' | 'en-US'
+import {
+  DEVICE_LOCALE_KEY,
+  LEGACY_LOCALE_KEY,
+  isChineseLanguage,
+  parseLocale,
+  parseLocalePreference,
+  resolveLocale,
+  type Locale,
+  type LocalePreference,
+} from './locale.js'
+
+export type { Locale, LocalePreference }
 
 /** 主题偏好；默认跟随系统 */
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -13,6 +24,7 @@ export type ThemePreference = 'light' | 'dark' | 'system'
 type Settings = {
   apiKey: string | null
   locale: Locale
+  localePreference: LocalePreference
   themePreference: ThemePreference
   location: UserLocation | null
   ttsVoice: TtsVoice
@@ -27,7 +39,6 @@ type Settings = {
 
 const KEYS = {
   apiKey: 'chat-demo:api-key',
-  locale: 'chat-demo:locale',
   location: 'chat-demo:location',
   themePreference: 'chat-demo:theme-preference',
   ttsVoice: 'chat-demo:tts-voice',
@@ -60,21 +71,14 @@ const write = (key: string, value: string | null) => {
   }
 }
 
-/** 位置选择模式跟随浏览器语言，与应用内选择的界面语言无关。 */
-export const isChineseBrowser = (): boolean =>
-  (typeof navigator === 'undefined' ? 'zh' : navigator.language).toLowerCase().startsWith('zh')
+const browserLanguage = (): string =>
+  typeof navigator === 'undefined' ? '' : navigator.language
 
-const initialLocale = (): Locale => {
-  const saved = read(KEYS.locale)
-  if (saved === 'zh-CN' || saved === 'en-US') {
-    return saved
-  }
-  // Gravbit family 构建：默认简体中文（家人受众），不随浏览器语言；设置里可切换
-  if (__JINGLIAO_EDITION__ === 'family') {
-    return 'zh-CN'
-  }
-  return isChineseBrowser() ? 'zh-CN' : 'en-US'
-}
+/** Keep region selection based on the browser, independently of the UI setting. */
+export const isChineseBrowser = (): boolean => isChineseLanguage(browserLanguage())
+
+let deviceLocale = parseLocalePreference(read(DEVICE_LOCALE_KEY))
+const initialLocalePreference = deviceLocale ?? parseLocale(read(LEGACY_LOCALE_KEY)) ?? 'system'
 
 const initialLocation = (): UserLocation | null => {
   try {
@@ -103,7 +107,8 @@ const initialTtsVoice = (): TtsVoice => (read(KEYS.ttsVoice) === 'tide' ? 'tide'
 
 export const useSettings = create<Settings>(() => ({
   apiKey: read(KEYS.apiKey),
-  locale: initialLocale(),
+  locale: resolveLocale(initialLocalePreference, browserLanguage()),
+  localePreference: initialLocalePreference,
   location: initialLocation(),
   themePreference: initialThemePreference(),
   ttsVoice: initialTtsVoice(),
@@ -117,9 +122,41 @@ export const useSettings = create<Settings>(() => ({
   siderCollapsed: read(KEYS.siderCollapsed) === 'true',
 }))
 
-export const setLocale = (locale: Locale) => {
-  write(KEYS.locale, locale)
-  useSettings.setState({ locale })
+const applyLocalePreference = (localePreference: LocalePreference) => {
+  useSettings.setState({ localePreference, locale: resolveLocale(localePreference, browserLanguage()) })
+}
+
+export const setLocalePreference = (preference: LocalePreference) => {
+  deviceLocale = preference
+  write(DEVICE_LOCALE_KEY, preference)
+  applyLocalePreference(preference)
+}
+
+export const applySyncedLocale = (value: unknown) => {
+  const locale = parseLocale(value)
+  if (locale && deviceLocale === null) {
+    write(LEGACY_LOCALE_KEY, locale)
+    applyLocalePreference(locale)
+  }
+}
+
+export const bindDocumentLocale = (): void => {
+  const syncDocument = () => {
+    document.documentElement.lang = useSettings.getState().locale
+  }
+  syncDocument()
+  useSettings.subscribe((state, previous) => {
+    if (state.locale !== previous.locale) syncDocument()
+  })
+  window.addEventListener('languagechange', () => {
+    // Explicit choices are used as-is, so an OS change cannot override them.
+    applyLocalePreference(useSettings.getState().localePreference)
+  })
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== localStorage || (event.key !== DEVICE_LOCALE_KEY && event.key !== null)) return
+    deviceLocale = parseLocalePreference(read(DEVICE_LOCALE_KEY))
+    applyLocalePreference(deviceLocale ?? parseLocale(read(LEGACY_LOCALE_KEY)) ?? 'system')
+  })
 }
 
 export const setLocation = (value: UserLocation | null) => {

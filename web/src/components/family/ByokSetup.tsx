@@ -3,7 +3,8 @@
 import { asset } from '../../services/asset.js'
 import { useTheme } from '../../app/theme.js'
 import { useEffect, useState } from 'react'
-import { useTranslate } from '../../i18n/index.js'
+import { useTranslate, type TranslationKey } from '../../i18n/index.js'
+import { LanguagePicker } from '../settings/LanguagePicker.js'
 import { Button } from '../base/Button.js'
 import { clearPlatformSavedKey, enterByok, getMode } from '../../services/family/byok.js'
 import { clearAllAccountData } from '../../services/family/account.js'
@@ -14,7 +15,7 @@ export const ByokSetup = () => {
   const t = useTranslate()
   const theme = useTheme()
   const [key, setKey] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<TranslationKey | null>(null)
   // W-15 P1-9：进入 BYOK 会清空平台本地数据（不可逆），先二次确认并给导出入口
   const [confirming, setConfirming] = useState(false)
   const [exportState, setExportState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
@@ -27,7 +28,13 @@ export const ByokSetup = () => {
   const submit = () => {
     const trimmed = key.trim()
     if (!trimmed) {
-      setError(t('byokKeyRequired'))
+      setError('byokKeyRequired')
+      return
+    }
+    if (__GRAVBIT_STANDALONE__) {
+      // No platform history exists on this deployment. Changing a key must not delete local chats.
+      enterByok(trimmed)
+      location.assign('/byok/app')
       return
     }
     setConfirming(true)
@@ -61,10 +68,12 @@ export const ByokSetup = () => {
       <main className={styles.byokContent}>
         <img src={asset(`/brand/gravbit-lockup-${theme}.svg`)} alt={t('appName')} className={styles.byokLockup} />
         <div className={styles.byokCard}>
-          <div className={styles.byokTitle}>{t('byokTitle')}</div>
+          <div className={styles.byokLanguage}><LanguagePicker showLabel /></div>
+          <h1 className={styles.byokTitle}>{t('byokTitle')}</h1>
           <div className={settingsStyles.apiKeyInput}>
             <input
               type="password"
+              aria-label={t('byokKeyLabel')}
               placeholder={t('byokKeyPlaceholder')}
               autoComplete="off"
               spellCheck={false}
@@ -81,7 +90,7 @@ export const ByokSetup = () => {
               }}
             />
           </div>
-          {error ? <div className={settingsStyles.error}>{error}</div> : null}
+          {error ? <div role="alert" className={settingsStyles.error}>{t(error)}</div> : null}
           <div className={styles.byokPrivacy}>{t('byokPrivacyNote')}</div>
           <div className={styles.byokDisclaimer}>{t('byokDisclaimer')}</div>
           {confirming ? (
@@ -109,16 +118,22 @@ export const ByokSetup = () => {
               {t('byokEnter')}
             </Button>
           )}
-          <a href="/login" className={styles.byokPlatformLink}>{t('byokPlatformHint')}</a>
-          <div className={styles.byokPlatformNote}>
-            <div>{t('loginWillClearKey')}</div>
-            <div>{t('byokLoginSelfCheck')}</div>
-          </div>
+          {!__GRAVBIT_STANDALONE__ ? (
+            <>
+              <a href="/login" className={styles.byokPlatformLink}>{t('byokPlatformHint')}</a>
+              <div className={styles.byokPlatformNote}>
+                <div>{t('loginWillClearKey')}</div>
+                <div>{t('byokLoginSelfCheck')}</div>
+              </div>
+            </>
+          ) : null}
         </div>
       </main>
-      <footer className={styles.byokFooter}>
-        <a href="https://beian.miit.gov.cn" target="_blank" rel="noreferrer">ICP备2025509575号-1</a>
-      </footer>
+      {!__GRAVBIT_STANDALONE__ ? (
+        <footer className={styles.byokFooter}>
+          <a href="https://beian.miit.gov.cn" target="_blank" rel="noreferrer">ICP备2025509575号-1</a>
+        </footer>
+      ) : null}
     </div>
   )
 }

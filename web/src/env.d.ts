@@ -8,6 +8,9 @@ declare module '*.css' {}
 /** 公开 API 的地址，见 rspack.config.ts 的 createConfig */
 declare const __API_ORIGIN__: string
 
+/** Public self-host build never enters hosted Gravbit account mode. */
+declare const __GRAVBIT_STANDALONE__: boolean
+
 /** 构建变体（见 rspack.config.ts DefinePlugin）：main=自用线；family=家人版（账户/充值/壳挂钩，CONTRACT.md v1） */
 declare const __JINGLIAO_EDITION__: 'main' | 'family'
 

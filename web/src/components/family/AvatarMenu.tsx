@@ -112,7 +112,7 @@ export const FamilyAvatarMenu = () => {
   // 令 #022：下载入口=官方探测页 /dl/gravbit（服务端 JS 探测校园源→公网源），不再直链 APK、
   // 不再请求 stable.json；打开菜单时单次生成该页 URL 的二维码
   useEffect(() => {
-    if (!open || qrTried) {
+    if (__GRAVBIT_STANDALONE__ || !open || qrTried) {
       return
     }
     setQrTried(true)
@@ -186,20 +186,22 @@ export const FamilyAvatarMenu = () => {
       {/* 弹层（常驻 DOM + class 过渡动画，不硬切） */}
       <div className={`${menuStyles.popover} ${open ? menuStyles.popoverOpen : ''}`} role="menu" aria-hidden={!open}>
         <div className={menuStyles.menuCard}>
-          <button
-            type="button"
-            role="menuitem"
-            className={menuStyles.menuItem}
-            onMouseEnter={openQrHover}
-            onMouseLeave={closeQrHover}
-            onClick={() => {
-              // 令 #022：点击=官方下载探测页（校园/公网自动分流），不再直链 APK
-              window.open(dlUrl ?? `${location.origin}/dl/gravbit`, '_blank', 'noopener')
-            }}
-          >
-            <span className={menuStyles.itemIcon}><PhoneIcon /></span>
-            <span>{t('menuDownloadApp')}</span>
-          </button>
+          {!__GRAVBIT_STANDALONE__ ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={menuStyles.menuItem}
+              onMouseEnter={openQrHover}
+              onMouseLeave={closeQrHover}
+              onClick={() => {
+                // 令 #022：点击=官方下载探测页（校园/公网自动分流），不再直链 APK
+                window.open(dlUrl ?? `${location.origin}/dl/gravbit`, '_blank', 'noopener')
+              }}
+            >
+              <span className={menuStyles.itemIcon}><PhoneIcon /></span>
+              <span>{t('menuDownloadApp')}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"
@@ -239,25 +241,27 @@ export const FamilyAvatarMenu = () => {
       </div>
       {/* P0-2：二维码浮层（交互照官方 tooltip：~120ms 延迟右侧浮出、150ms 消隐）；视觉属主定案=不像素复刻官方，
           保持 Gravbit 自有风格：品牌中央 mark+说明文字 */}
-      <div
-        className={`${menuStyles.qrFloat} ${qrShow ? menuStyles.qrFloatOpen : ''}`}
-        onMouseEnter={openQrHover}
-        onMouseLeave={closeQrHover}
-        aria-hidden={!qrShow}
-        onClick={() => {
-          window.open(dlUrl ?? `${location.origin}/dl/gravbit`, '_blank', 'noopener')
-        }}
-      >
-        {qrData ? (
-          <div className={menuStyles.qrWrap}>
-            <img src={qrData} alt={t('qrCaption')} className={menuStyles.qrImg} />
-            <img src={asset(theme === 'dark' ? '/brand/gravbit-mark-white.svg' : '/brand/gravbit-mark.svg')} alt="" className={menuStyles.qrCenterMark} />
-          </div>
-        ) : (
-          <div className={`${menuStyles.qrWrap} ${menuStyles.qrBusy}`} aria-busy />
-        )}
-        <div className={menuStyles.qrCaption}>{t('qrCaption')}</div>
-      </div>
+      {!__GRAVBIT_STANDALONE__ ? (
+        <div
+          className={`${menuStyles.qrFloat} ${qrShow ? menuStyles.qrFloatOpen : ''}`}
+          onMouseEnter={openQrHover}
+          onMouseLeave={closeQrHover}
+          aria-hidden={!qrShow}
+          onClick={() => {
+            window.open(dlUrl ?? `${location.origin}/dl/gravbit`, '_blank', 'noopener')
+          }}
+        >
+          {qrData ? (
+            <div className={menuStyles.qrWrap}>
+              <img src={qrData} alt={t('qrCaption')} className={menuStyles.qrImg} />
+              <img src={asset(theme === 'dark' ? '/brand/gravbit-mark-white.svg' : '/brand/gravbit-mark.svg')} alt="" className={menuStyles.qrCenterMark} />
+            </div>
+          ) : (
+            <div className={`${menuStyles.qrWrap} ${menuStyles.qrBusy}`} aria-busy />
+          )}
+          <div className={menuStyles.qrCaption}>{t('qrCaption')}</div>
+        </div>
+      ) : null}
       {byokClearOpen ? (
         <ByokExitConfirm
           kind="clear-device"
@@ -268,7 +272,7 @@ export const FamilyAvatarMenu = () => {
           onConfirm={async () => {
             exitByok()
             await clearAllAccountData()
-            location.assign('/login')
+            location.assign(__GRAVBIT_STANDALONE__ ? '/byok/app' : '/login')
           }}
         />
       ) : null}

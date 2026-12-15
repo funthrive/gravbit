@@ -5,19 +5,21 @@ import { ContinueShareFromByok } from './components/family/ContinueShareFromByok
 import { getMode, hasSavedKey } from './services/family/byok.js'
 import { getContinuationShareId } from './services/family/conversationShareLink.js'
 import { setupTheme } from './app/theme.js'
+import { bindDocumentLocale } from './services/settings.js'
 import { ensureKatex } from './services/markdown/katex.js'
 import './app/theme.css'
 import './app/global.css'
 
+bindDocumentLocale()
 ensureKatex()
 setupTheme()
 
 // Gravbit family：BYOK 入口（/byok 落地页由 gate 渲染；/byok/app 为公开 SPA 壳）。
 // 已有 mode=byok + Key 直接进应用（#229 免登录）；否则先显示 Key 输入页。
 const pathname = window.location.pathname
-const byokEntry = pathname === '/byok' || pathname === '/byok/app'
+const byokEntry = __GRAVBIT_STANDALONE__ || pathname === '/byok' || pathname === '/byok/app'
 const byok = getMode() === 'byok'
-const byokShareId = byok ? getContinuationShareId(new URL(location.href)) : null
+const byokShareId = !__GRAVBIT_STANDALONE__ && byok ? getContinuationShareId(new URL(location.href)) : null
 const root = createRoot(document.getElementById('root') as HTMLElement)
 if (__JINGLIAO_EDITION__ === 'family' && byokShareId) {
   root.render(<ContinueShareFromByok shareId={byokShareId} />)

@@ -12,7 +12,7 @@ import { settleInterruptedSession } from './reply.js'
 import type { FileAttachment, Message, Session, SplitFileSource } from './types.js'
 import {
   setAutoSync,
-  setLocale,
+  applySyncedLocale,
   setModel,
   setSafetyCheck,
   setSearch,
@@ -22,7 +22,6 @@ import {
   setUserMeta,
   useSettings,
   type ChatModel,
-  type Locale,
   type ThemePreference,
 } from '../settings.js'
 import type { TtsVoice } from '../api/speech.js'
@@ -422,12 +421,14 @@ const pullChanged = async (): Promise<number> => {
 
 const KEY_SET_PUSH = 'chat-demo:sync-settings-push'
 const KEY_SET_APPLIED = 'chat-demo:sync-settings-applied'
-const SETTING_KEYS = ['locale', 'themePreference', 'ttsVoice', 'thinking', 'search', 'safetyCheck', 'userMeta', 'autoSync', 'model'] as const
+const SETTING_KEYS = ['themePreference', 'ttsVoice', 'thinking', 'search', 'safetyCheck', 'userMeta', 'autoSync', 'model'] as const
 
 /** 收集本机偏好类设置（不含 API Key/位置/侧栏折叠——这些本机化更合理） */
 const collectSettingsBlob = (): Record<string, unknown> => {
-  const s = useSettings.getState() as unknown as Record<string, unknown>
-  const out: Record<string, unknown> = {}
+  const s = useSettings.getState()
+  // The existing wire property accepts only zh-CN/en-US. Never turn a system
+  // default into a fixed preference on a different device or older client.
+  const out: Record<string, unknown> = s.localePreference === 'system' ? {} : { locale: s.localePreference }
   for (const k of SETTING_KEYS) out[k] = s[k]
   return out
 }
@@ -435,7 +436,7 @@ const collectSettingsBlob = (): Record<string, unknown> => {
 /** 应用远端设置 blob：只动清单里的键，各 setter 自己维护存储与响应式状态 */
 const applySettingsBlob = (blob: Record<string, unknown>): void => {
   const apply: Record<string, (v: unknown) => void> = {
-    locale: (v) => setLocale(v as Locale),
+    locale: applySyncedLocale,
     themePreference: (v) => setThemePreference(v as ThemePreference),
     ttsVoice: (v) => setTtsVoice(v as TtsVoice),
     thinking: (v) => setThinking(v === true),

@@ -13,6 +13,7 @@
 !/web/.env.example
 /web/node_modules/
 /web/dist/
+/web/dist-self-hosted/
 *.pem
 *.p12
 *.pfx

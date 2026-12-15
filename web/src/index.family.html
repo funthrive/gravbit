@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en-US">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -75,12 +75,6 @@
         animation: boot-slide 1.25s ease-in-out infinite;
       }
 
-      .boot-tip {
-        font-size: 12px;
-        line-height: 18px;
-        color: #7a8294;
-      }
-
       @keyframes boot-pulse {
         0%,
         100% {
@@ -121,12 +115,13 @@
           background: rgba(199, 214, 255, 0.16);
         }
 
-        .boot-tip {
-          color: #8b93a3;
-        }
       }
 
       @media (prefers-reduced-motion: reduce) {
+        #boot-splash {
+          transition: none;
+        }
+
         .boot-logo,
         .boot-progress span {
           animation: none;
@@ -145,7 +140,6 @@
       />
       <div class="boot-name">Gravbit</div>
       <div class="boot-progress"><span></span></div>
-      <div class="boot-tip">正在加载对话…</div>
     </div>
     <div id="root"></div>
   </body>

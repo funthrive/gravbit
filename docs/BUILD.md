@@ -1,12 +1,51 @@
+[中文](BUILD.md) | [English](BUILD.en.md) · [返回项目首页](../README.md)
+
 # 本地构建 Gravbit
 
-[返回项目首页](../README.md) · [独立 Android 预览](#独立-android-预览) · [自托管 Web](#自托管-web) · [默认分支开发](#默认分支开发) · [English](#english-quick-start)
+[自托管 Web](#自托管-web) · [独立 Android 预览](#独立-android-预览) · [默认 Android 源码](#默认-android-源码)
 
-只想安装应用？请用[官网下载页](https://chatbot.funthrive.cn/dl/gravbit)。下面三个入口用的是不同源码，示例分别克隆到新目录，避免覆盖已有项目。安装 Git 后，从你希望存放项目的上级目录开始。已有本地改动时，不要在原目录强行切换分支。
+只想安装应用？请用[官网下载页](https://chatbot.funthrive.cn/dl/gravbit)。源码用来构建自己的版本，不是官网 APK 的更新包。
+
+## 自托管 Web
+
+从默认分支构建**独立自带密钥版本**。准备 Git、Node.js 24 和 pnpm（以下命令已用 pnpm 12 检查）。如果只安装了 Corepack，下面的 pnpm 命令也可写成 corepack pnpm。
+
+```sh
+git clone --single-branch --branch main https://github.com/funthrive/gravbit.git gravbit-web
+cd gravbit-web/web
+pnpm install --frozen-lockfile
+pnpm test
+pnpm type
+pnpm build:self-hosted
+pnpm dev:self-hosted
+```
+
+开发服务器运行时，打开 [http://127.0.0.1:8090/](http://127.0.0.1:8090/)。在干净的浏览器会话中，首页和 [直接进入密钥页](http://127.0.0.1:8090/byok/app)都应显示空的密钥框，并可切换中文、English 和跟随系统。按 Ctrl+C 停止开发服务器。不用输入 Key 便可完成这项核验；测试不会发送付费模型请求。
+
+### 部署到自己的域名
+
+将 `web/dist-self-hosted/` **里面的文件**放到独立 HTTPS 域名的静态文件根目录。不要上传整个仓库、写入密钥，或将开发服务器暴露在公网。图标与脚本从域名根目录解析，不能只把发布文件放进 `/byok/app` 子目录。
+
+为 / 和 `/byok/app` 返回 `/index.html`，直接进入 `/byok/app` 时**保留地址栏的路径**。其余资源依路径提供。示例放在已配置 HTTPS 的 Nginx server 块中（目录自行替换）：
+
+```nginx
+root /srv/gravbit/dist-self-hosted;
+location = / { try_files /index.html =404; }
+location = /byok/app { try_files /index.html =404; }
+location / { try_files $uri =404; }
+```
+
+用新浏览器会话从域名首页进入，再直接访问和刷新 `/byok/app`。若刷新后出现 404，检查路径映射；若界面空白，确认 `/static/` 返回真正的脚本和样式，而不是 HTML。
+
+独立安装包含浏览器内的流式对话、密钥设置和本地会话。它**不包含**官网的试聊、账号、云同步、计费、APK 更新通道。发出对话需访问 DeepSeek API，并由你的 DeepSeek 账户结算模型费用。自托管 Web 不会绕过服务商的网络或账户条件。
+
+更新前先导出重要会话，保持域名不变。在无本地改动的仓库执行 `git pull --ff-only`，重复安装、测试和构建，更新静态文件并复查首页与刷新。换域名不会自动带走原地址下的密钥或会话。保留一个上一版本目录以便回退，不要把导出的历史 zip 放到公开根目录。
+
+默认 `pnpm build` 生成的是 `web/dist/`，保留官网网关入口，适合开发托管 UI，并不是独立发布命令。[历史脱敏快照](https://github.com/funthrive/gravbit/tree/oss/sanitized-source)仅用于查阅旧版本。
 
 ## 独立 Android 预览
 
-适合只想用自己的 DeepSeek Key、无需官网账号的人。准备 JDK 17、Android SDK Platform 35 和 **Gradle 8.9**，设置 `ANDROID_HOME` 指向 SDK 目录。本分支没有 Gradle Wrapper 二进制，命令是 `gradle`，不是 `./gradlew`。
+适合只用自己的 DeepSeek 密钥、且想把测试包与官网版分开的人。准备 JDK 17、Android SDK Platform 35 和 Gradle 8.9，并设置 `ANDROID_HOME`。本分支不带 Gradle Wrapper 二进制：
 
 ```sh
 git clone --single-branch --branch byok/android-1.2.16 https://github.com/funthrive/gravbit.git gravbit-byok
@@ -14,65 +53,19 @@ cd gravbit-byok
 gradle :app:assembleDebug :app:testDebugUnitTest
 ```
 
-在 `app/build/outputs/apk/debug/app-debug.apk` 找到调试包。用测试设备打开后应直接进入 Key 设置页，无需账号。没有 Key 也可以在这里结束验证。
+调试包在 `app/build/outputs/apk/debug/app-debug.apk`。[1.2.16-byok 源码预览](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md)的应用 ID 是 `cn.funthrive.gravbit.byok`，无需账号，打开后进入密钥设置。它不会读取官网版会话，没有官网试聊、同步、计费或自动更新。
 
-这是 [`1.2.16-byok` 源码预览](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md)，应用 ID 是 `cn.funthrive.gravbit.byok`。可以与官网版共存，但不会读取官网版的本地会话，也没有官网试聊、同步、计费或自动更新。后续安装同一应用请保留自己的签名密钥；不要把调试包当作官网更新包。
+## 默认 Android 源码
 
-## 自托管 Web
-
-使用[脱敏源码快照](https://github.com/funthrive/gravbit/tree/oss/sanitized-source)的 BYOK 页面。准备 Node.js 24 和 pnpm（本分支说明使用 11，下面的命令也在 12 上验证过）。
-
-```sh
-git clone --single-branch --branch oss/sanitized-source https://github.com/funthrive/gravbit.git gravbit-web
-cd gravbit-web/web
-pnpm install --frozen-lockfile
-pnpm test
-pnpm type
-pnpm build
-pnpm dev
-```
-
-**先在本地确认。** 保持开发服务器运行，打开 [http://127.0.0.1:8090/byok/app](http://127.0.0.1:8090/byok/app)。在全新浏览器会话中应看到空的密钥输入框。按 Ctrl+C 停止开发服务器。`pnpm test` 只检查页面模板，不会发送消息或验证模型回复。
-
-### 部署到自己的域名
-
-只把构建出的 `web/dist/` **里面的文件**放到独立 HTTPS 域名根目录。不要上传整个仓库，也不要把开发服务器直接暴露在公网。应用用绝对路径加载脚本和图标，不能只把文件放在 `/byok/app/` 子目录。
-
-在静态托管平台设置两条路由：访问 `/` 时跳转到 `/byok/app`；访问 `/byok/app` 时返回 `/index.html`，**保留地址栏的路径**。其余资源按实际文件提供。例如在已有的 Nginx HTTPS `server` 块中：
-
-```nginx
-root /srv/gravbit/dist;  # 改为实际存放 index.html 的目录
-location = / { return 302 /byok/app; }
-location = /byok/app { try_files /index.html =404; }
-location / { try_files $uri =404; }
-```
-
-**怎么判断部署成功？** 用新的浏览器会话从域名首页进入，再刷新一次。两次都应停在 `/byok/app` 并显示密钥输入框。如果刷新后出现 404，检查第二条路由；如果出现空白页，检查 `/static/` 是否返回了真正的脚本和样式，而不是 HTML。
-
-页面能打开不代表已经托管了完整官网。真实对话由浏览器直接请求 DeepSeek，需自己的 Key 和可用网络。不要把 Key 写入构建配置、静态文件或截图。快照里的官网域名已换为占位域名，账号、试聊、云同步、充值和更新服务不可用。
-
-更新时先导出重要会话。在没有本地改动的对应分支执行 `git pull --ff-only`，重跑安装、测试和构建，再替换静态文件并复查首页与刷新。更换域名后，原域名下的本地会话不会自动迁移。
-
-## 默认分支开发
-
-已从 GitHub 默认入口下载源码？以下命令仅针对 `main`。默认分支保留了官网服务入口，并非服务端源码。
-
-### Android
-
-需要 JDK 17 和 Android SDK Platform 35。用 Android Studio 打开仓库，或在仓库根目录运行随附的 Gradle Wrapper：
+用 Android Studio 打开仓库，或在默认分支的仓库根目录用随附 Gradle Wrapper。需要 JDK 17 与 Android SDK Platform 35。
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Windows PowerShell 使用 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`。调试包仍在 `app/build/outputs/apk/debug/app-debug.apk`。默认分支的版本见 [app/build.gradle.kts](../app/build.gradle.kts)，包名与官网版相同。请在模拟器或另一台设备上验证，不要为解决签名冲突直接卸载存有会话的应用。`./gradlew :app:assembleRelease` 可生成启用 R8 的未签名发布包。
+Windows PowerShell 运行 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`。调试包仍位于 `app/build/outputs/apk/debug/app-debug.apk`。[查看当前源码版本](../app/build.gradle.kts)。调试包与官网包的应用 ID 相同，但签名不同。请用模拟器或单独的设备，不要为处理签名冲突而卸载仍有会话的应用。`./gradlew :app:assembleRelease` 产生启用 R8 的未签名发布包。
 
-### Web
-
-从仓库根目录进入 `web/`，用上面的 Node.js 和 pnpm，按顺序执行 `pnpm install --frozen-lockfile`、`pnpm test`、`pnpm type`、`pnpm build`、`pnpm dev`。用相同的 [本地 BYOK 入口](http://127.0.0.1:8090/byok/app)检查。独立页面模板位于 [web/public-pages/](../web/public-pages/)。
 
 ## English quick start
 
-- **Standalone Android:** clone `byok/android-1.2.16` and use the [Gradle commands above](#独立-android-预览) with JDK 17, Android SDK 35 and Gradle 8.9. This build opens on key setup and installs separately from the official APK. The default branch uses the official application ID; test it on a separate device or emulator.
-- **Self-hosted Web:** follow the [web commands](#自托管-web) on `oss/sanitized-source` with Node.js 24 and pnpm. Serve the contents of `web/dist/` at the root of a dedicated HTTPS origin. Redirect `/` to `/byok/app` and serve `/index.html` at that path without changing the URL. Open and refresh it in a clean browser. An empty key field is enough to check the UI.
-- The snapshot does not include the hosted account, trial, billing or sync services. Real chats use your own DeepSeek key and incur provider charges. Never put a key into source files or the web build.
+See the complete [English build and deployment guide](BUILD.en.md).
