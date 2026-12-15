@@ -119,6 +119,10 @@
   background: var(--dsw-alias-brand-primary);
   animation: pulse 1.5s linear infinite;
 
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
   &.inactive {
     animation: none;
     background-color: var(--dsw-alias-label-tertiary);
