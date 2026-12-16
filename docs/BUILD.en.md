@@ -8,7 +8,7 @@ If you just want the Android app, use the [official download page](https://chatb
 
 ## Self-host the web app
 
-Build the **standalone bring-your-own-key app** from the default branch. You need Git, Node.js 24, and pnpm (the commands below were checked with pnpm 12). If you use Corepack, you can prefix each pnpm command with corepack.
+Build the **standalone bring-your-own-key app** from the default branch. You need Git, Node.js 24, and pnpm 12.21.0 (pinned in web/package.json). Run from web/. If you use Corepack, replace pnpm with corepack pnpm; it reads the version pin.
 
 ```sh
 git clone --single-branch --branch main https://github.com/funthrive/gravbit.git gravbit-web
@@ -63,4 +63,4 @@ Use Android Studio or run the included Gradle Wrapper from the root of the defau
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-On Windows PowerShell, run `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. See the [source version](../app/build.gradle.kts). Debug and official builds use the same application ID but different signatures. Use an emulator or a separate device; do not uninstall an app that contains your conversations just to resolve a signature mismatch. `./gradlew :app:assembleRelease` builds the unsigned, R8-enabled release variant.
+On Windows PowerShell, run `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`. The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The [public Android source](../app/build.gradle.kts) is version 1.2.7 (versionCode 3); it does not reproduce the current official signed APK. Debug and official builds use the same application ID but different signatures. Use an emulator or a separate device; do not uninstall an app that contains your conversations just to resolve a signature mismatch. `./gradlew :app:assembleRelease` builds the unsigned, R8-enabled release variant.

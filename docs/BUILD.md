@@ -8,7 +8,7 @@
 
 ## 自托管 Web
 
-从默认分支构建**独立自带密钥版本**。准备 Git、Node.js 24 和 pnpm（以下命令已用 pnpm 12 检查）。如果只安装了 Corepack，下面的 pnpm 命令也可写成 corepack pnpm。
+从默认分支构建**独立自带密钥版本**。准备 Git、Node.js 24 和 pnpm 12.21.0（已固定在 web/package.json）。请在 web/ 目录运行命令。使用 Corepack 时，把 pnpm 写成 corepack pnpm 即可按固定版本执行。
 
 ```sh
 git clone --single-branch --branch main https://github.com/funthrive/gravbit.git gravbit-web
@@ -63,7 +63,7 @@ gradle :app:assembleDebug :app:testDebugUnitTest
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Windows PowerShell 运行 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`。调试包仍位于 `app/build/outputs/apk/debug/app-debug.apk`。[查看当前源码版本](../app/build.gradle.kts)。调试包与官网包的应用 ID 相同，但签名不同。请用模拟器或单独的设备，不要为处理签名冲突而卸载仍有会话的应用。`./gradlew :app:assembleRelease` 产生启用 R8 的未签名发布包。
+Windows PowerShell 运行 `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest`。调试包仍位于 `app/build/outputs/apk/debug/app-debug.apk`。[公开 Android 源码](../app/build.gradle.kts)为 1.2.7（versionCode 3），不能复现当前官网的正式签名 APK。调试包与官网包的应用 ID 相同，但签名不同。请用模拟器或单独的设备，不要为处理签名冲突而卸载仍有会话的应用。`./gradlew :app:assembleRelease` 产生启用 R8 的未签名发布包。
 
 
 ## English quick start

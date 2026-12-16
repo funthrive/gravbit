@@ -4,6 +4,7 @@
   "description": "Gravbit 网页客户端",
   "license": "MIT",
   "private": true,
+  "packageManager": "pnpm@12.21.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/build.mjs dev",
