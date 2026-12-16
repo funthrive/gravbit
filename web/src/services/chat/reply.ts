@@ -357,7 +357,8 @@ export const toRequestMessages = (
   prefix?: AssistantMessage,
   thinking = prefix?.thinking ?? false,
   latestReminder?: string,
-  includeLatestReminder = true
+  includeLatestReminder = true,
+  omitReminderLocation = false
 ): MessageParam[] => {
   const messages: MessageParam[] = []
   let previousReminder: string | undefined
@@ -367,6 +368,12 @@ export const toRequestMessages = (
       return
     }
     // 仅在当前分支首次出现或内容变化时插入快照；缺少快照的消息保持原有内容。
+    if (omitReminderLocation && reminder) {
+      // Legacy snapshots use date,weekday,location,Web,language. Redact only the automatic field at serialization.
+      const fields = reminder.split(',')
+      if (fields.length < 5 || fields.at(-2) !== 'Web') return
+      reminder = [fields[0], fields[1], '', ...fields.slice(-2)].join(',')
+    }
     if (reminder && reminder !== previousReminder) {
       messages.push({ role: 'latest_reminder', content: reminder })
       previousReminder = reminder

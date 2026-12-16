@@ -1405,7 +1405,8 @@ const streamReply = async (
           prepared.prefix,
           initial.thinking ?? false,
           latestReminder,
-          includeLatestReminder
+          includeLatestReminder,
+          __JINGLIAO_EDITION__ === 'family' && getMode() === 'byok'
         )
         let lastUsage: MessageUsage | null = null
         const sessionVersion = isSyncV2() ? getSessionVersion(sessionId) : undefined
