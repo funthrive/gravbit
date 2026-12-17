@@ -180,6 +180,7 @@ export const MessageList = ({
               }}
             >
               <IconChevronDownOutline14 />
+              <span>{t('returnToLatest')}</span>
             </button>
           )}
           {footer}
