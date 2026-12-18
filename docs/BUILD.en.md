@@ -37,6 +37,8 @@ location / { try_files $uri =404; }
 
 Open the domain in a clean browser. Navigate directly to `/byok/app` and refresh it. If refresh produces a 404, check the route mapping. If the page is blank, ensure `/static/` returns the requested scripts and styles rather than HTML.
 
+**Offline reopening requires a prior online visit.** Installing the PWA does not precache its entry pages. After the first online page load, reopen or refresh the exact address you plan to use while still online (the homepage and `/byok/app` are cached separately). Test that same address in a new tab while offline; if it fails, reconnect and revisit it. The cache can reopen an already cached interface, but it cannot make offline model requests or guarantee that features you have not loaded will work.
+
 The standalone build includes streaming chat, key setup, and local conversations. It **does not include** the hosted trial, accounts, cloud sync, billing, or APK update services. Sending a message needs network access to the DeepSeek API; DeepSeek bills your account. Self-hosting does not bypass provider network or account requirements.
 
 Before updating, export important conversations and keep the same domain. In a clean checkout, run `git pull --ff-only`, repeat install, test, and build, and verify the homepage and refresh after replacing the published files. Keys and conversations do not move to a new origin automatically. Keep one previous deploy for rollback. Do not place exported conversations in a public document root.
