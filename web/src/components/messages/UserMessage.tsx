@@ -182,7 +182,7 @@ export const UserMessage = memo(function UserMessage({
             disabled={busy}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) {
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
                 return
               }
               if (event.key === 'Escape') {
