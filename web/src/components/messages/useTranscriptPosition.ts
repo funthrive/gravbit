@@ -20,7 +20,7 @@ export function useTranscriptPosition(
   const [showLatest, setShowLatest] = useState(false)
 
   const showControl = useCallback((track: HTMLElement) => {
-    setShowLatest(!pinned.current && !atEnd(track))
+    setShowLatest(!atEnd(track) && (!pinned.current || !live.current))
   }, [])
   const stopQueuedFollow = useCallback(() => {
     if (work.current === undefined) return
