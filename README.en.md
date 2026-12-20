@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://chatbot.funthrive.cn/"><strong>Open the hosted site</strong></a> ·
   <a href="https://chatbot.funthrive.cn/byok/app"><strong>Use your key on the web</strong></a> ·
+  <a href="https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk"><strong>Download BYOK APK</strong></a> ·
   <a href="https://chatbot.funthrive.cn/dl/gravbit"><strong>Download for Android</strong></a> ·
   <a href="docs/BUILD.en.md#self-host-the-web-app"><strong>Self-host the web app</strong></a>
 </p>
@@ -34,7 +35,7 @@
 | --- | --- |
 | [Official signed APK](https://chatbot.funthrive.cn/dl/gravbit) | The installation and update channel. Web and Android release separately. |
 | [Android source on main](app/build.gradle.kts) · 1.2.7 (versionCode 3) | Debug builds have the same app ID but are signed differently. Test on a separate device; do not install over the official app. |
-| [Standalone Android BYOK preview](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md) · 1.2.16-byok | Build it yourself. It installs alongside the official app and opens directly to key setup without reading the official app’s local conversations. |
+| [Download BYOK APK](https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk) · [1.3.0 source](https://github.com/funthrive/gravbit/tree/byok-v1.3.0) | Use your own DeepSeek key. Installs alongside the official app and stores conversations separately. |
 
 The official APK is not distributed through GitHub Releases. Similar version numbers do not make two builds interchangeable or guarantee feature parity.
 

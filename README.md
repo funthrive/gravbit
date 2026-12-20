@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://chatbot.funthrive.cn/"><strong>打开官网</strong></a> ·
   <a href="https://chatbot.funthrive.cn/byok/app"><strong>网页自带密钥</strong></a> ·
+  <a href="https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk"><strong>下载独立 BYOK 版</strong></a> ·
   <a href="https://chatbot.funthrive.cn/dl/gravbit"><strong>下载 Android 版</strong></a> ·
   <a href="docs/BUILD.md#自托管-web"><strong>自托管 Web</strong></a>
 </p>
@@ -34,7 +35,7 @@
 | --- | --- |
 | [官网签名 APK](https://chatbot.funthrive.cn/dl/gravbit) | 正式安装与更新，网页和 Android 独立发行。 |
 | [main 的 Android 源码](app/build.gradle.kts) · 1.2.7（versionCode 3） | 调试包与官网版包名相同、签名不同，请分别在测试设备验证，不要覆盖安装。 |
-| [独立 Android BYOK 预览](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md) · 1.2.16-byok | 自行构建，可与官网版并存，打开即填 Key，不读取官网版的本地会话。 |
+| [下载独立 BYOK 版](https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk) · [1.3.0 source](https://github.com/funthrive/gravbit/tree/byok-v1.3.0) | 直接使用自己的 DeepSeek API Key，可与官网版并装，会话分别保存在本机。 |
 
 官网安装包不由 GitHub Releases 分发。相近的版本号不意味着同一个安装包，也不保证官网和开源版本的功能完全相同。
 

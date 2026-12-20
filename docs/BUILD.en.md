@@ -2,7 +2,7 @@
 
 # Build Gravbit locally
 
-[Self-host the web app](#self-host-the-web-app) · [Standalone Android preview](#standalone-android-preview) · [Default Android source](#default-android-source)
+[Self-host the web app](#self-host-the-web-app) · [Standalone Android BYOK](#standalone-android-byok) · [Default Android source](#default-android-source)
 
 If you just want the Android app, use the [official download page](https://chatbot.funthrive.cn/dl/gravbit). These instructions build your own version, not an update to the official APK.
 
@@ -45,17 +45,9 @@ Before updating, export important conversations and keep the same domain. In a c
 
 The default `pnpm build` outputs `web/dist/`. It retains the hosted gateway entry points and is not the standalone deployment command. The [historical sanitized snapshot](https://github.com/funthrive/gravbit/tree/oss/sanitized-source) remains available for reference.
 
-## Standalone Android preview
+## Standalone Android BYOK
 
-Use this preview if you want to test your own key separately from the official app. Install JDK 17, Android SDK Platform 35, and Gradle 8.9, and set `ANDROID_HOME`. This branch does not include Gradle Wrapper binaries:
-
-```sh
-git clone --single-branch --branch byok/android-1.2.16 https://github.com/funthrive/gravbit.git gravbit-byok
-cd gravbit-byok
-gradle :app:assembleDebug :app:testDebugUnitTest
-```
-
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The [1.2.16-byok source preview](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md) uses the application ID `cn.funthrive.gravbit.byok`. It opens to key setup without a Gravbit account. It does not read the official app’s conversations or include hosted trials, account sync, billing, or automatic updates.
+[Build instructions and signing certificate](https://github.com/funthrive/gravbit/blob/byok-v1.3.0/ANDROID-BYOK.md)
 
 ## Default Android source
 

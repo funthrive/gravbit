@@ -2,7 +2,7 @@
 
 # 本地构建 Gravbit
 
-[自托管 Web](#自托管-web) · [独立 Android 预览](#独立-android-预览) · [默认 Android 源码](#默认-android-源码)
+[自托管 Web](#自托管-web) · [独立 Android BYOK](#独立-android-byok) · [默认 Android 源码](#默认-android-源码)
 
 只想安装应用？请用[官网下载页](https://chatbot.funthrive.cn/dl/gravbit)。源码用来构建自己的版本，不是官网 APK 的更新包。
 
@@ -45,17 +45,9 @@ location / { try_files $uri =404; }
 
 默认 `pnpm build` 生成的是 `web/dist/`，保留官网网关入口，适合开发托管 UI，并不是独立发布命令。[历史脱敏快照](https://github.com/funthrive/gravbit/tree/oss/sanitized-source)仅用于查阅旧版本。
 
-## 独立 Android 预览
+## 独立 Android BYOK
 
-适合只用自己的 DeepSeek 密钥、且想把测试包与官网版分开的人。准备 JDK 17、Android SDK Platform 35 和 Gradle 8.9，并设置 `ANDROID_HOME`。本分支不带 Gradle Wrapper 二进制：
-
-```sh
-git clone --single-branch --branch byok/android-1.2.16 https://github.com/funthrive/gravbit.git gravbit-byok
-cd gravbit-byok
-gradle :app:assembleDebug :app:testDebugUnitTest
-```
-
-调试包在 `app/build/outputs/apk/debug/app-debug.apk`。[1.2.16-byok 源码预览](https://github.com/funthrive/gravbit/blob/byok/android-1.2.16/ANDROID-BYOK.md)的应用 ID 是 `cn.funthrive.gravbit.byok`，无需账号，打开后进入密钥设置。它不会读取官网版会话，没有官网试聊、同步、计费或自动更新。
+[构建说明与签名指纹](https://github.com/funthrive/gravbit/blob/byok-v1.3.0/ANDROID-BYOK.md)
 
 ## 默认 Android 源码
 
