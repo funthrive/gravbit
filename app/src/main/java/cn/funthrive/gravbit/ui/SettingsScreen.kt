@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +61,8 @@ import cn.funthrive.gravbit.ui.icons.IconLine
 import cn.funthrive.gravbit.ui.theme.gravbitCardBg
 import cn.funthrive.gravbit.ui.theme.gravbitPageBg
 import cn.funthrive.gravbit.data.ByokStore
+import cn.funthrive.gravbit.data.ByokEraseChoice
+import cn.funthrive.gravbit.data.applyByokEraseChoice
 import cn.funthrive.gravbit.data.SettingsStore
 import cn.funthrive.gravbit.net.Updater
 import kotlinx.coroutines.launch
@@ -73,17 +77,37 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen() {
+    val strings = interfaceStrings()
         val byok = ByokStore.isByok && ByokStore.hasKey
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // R31（#038-⑤）：进入设置即强刷 Meta，管理端改模型名一分钟内可见
     androidx.compose.runtime.LaunchedEffect(Unit) { cn.funthrive.gravbit.net.Meta.load(force = true) }
-    val versionText = Updater.localVersionName(ctx) + " · 构建 " + Updater.localVersionCode(ctx)
+    val versionText = strings.text(R.string.ui_version_build, Updater.localVersionName(ctx), Updater.localVersionCode(ctx))
     var showModelSheet by remember { mutableStateOf(false) }
     var showStatusSheet by remember { mutableStateOf(false) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var showFontSheet by remember { mutableStateOf(false) }
     var confirmClearLocal by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
+    val englishByok = interfaceIsEnglish()
+    val standaloneName = androidx.compose.ui.res.stringResource(cn.funthrive.gravbit.R.string.app_name)
+    var showStandaloneHelp by remember { mutableStateOf(false) }
+    if (showStandaloneHelp && byok) {
+        AlertDialog(
+            onDismissRequest = { showStandaloneHelp = false },
+            title = { Text(if (englishByok) "Help and updates" else "帮助与更新") },
+            text = {
+                Text(if (englishByok)
+                    "This is the standalone BYOK app. Use the same release page where you got this APK for updates. The official Gravbit app is a separate installation."
+                else "这是独立 BYOK 版。更新时请回到下载此 APK 的原发布页；官网 Gravbit 是另一个应用。")
+            },
+            confirmButton = {
+                TextButton(onClick = { showStandaloneHelp = false }) {
+                    Text(if (englishByok) "Close" else "关闭")
+                }
+            },
+        )
+    }
     BackLayer("settingsSheets", 40) {
         when {
             showModelSheet -> { showModelSheet = false; true }
@@ -131,7 +155,7 @@ fun SettingsScreen() {
                     }
                 }
                 Text(
-                    "设置",
+                    strings.text(R.string.ui_settings),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.Center),
@@ -139,25 +163,26 @@ fun SettingsScreen() {
             }
 
             if (!byok) {
-                GroupLabel("资料")
+                GroupLabel(strings.text(R.string.ui_profile))
                 SettingsCard {
-                    SettingRow("账号设置", icon = { IconLine.IcAccount() }) { Session.navigate(Screen.Account) }
-                    SettingRow("数据控制", icon = { IconLine.IcData() }) { Session.navigate(Screen.DataControls) }
+                    SettingRow(strings.text(R.string.ui_account_settings), icon = { IconLine.IcAccount() }) { Session.navigate(Screen.Account) }
+                    SettingRow(strings.text(R.string.ui_data_controls), icon = { IconLine.IcData() }) { Session.navigate(Screen.DataControls) }
                 }
             } else {
                 // R14 双模式：BYOK 也须有数据管理入口（导入/导出纯本地可用；删除/注销行在子页自动隐藏）
-                GroupLabel("数据")
+                GroupLabel(strings.text(R.string.ui_data))
                 SettingsCard {
-                    SettingRow("数据控制", icon = { IconLine.IcData() }) { Session.navigate(Screen.DataControls) }
+                    SettingRow(strings.text(R.string.ui_data_controls), icon = { IconLine.IcData() }) { Session.navigate(Screen.DataControls) }
                 }
             }
 
-            GroupLabel("应用")
+            GroupLabel(strings.text(R.string.ui_application))
             SettingsCard {
-                SettingRow("模型", value = ChatEngineName.current(), icon = { IconLine.IcGlobe() }) { showModelSheet = true }
-                SettingRow("外观", value = appearanceName(), icon = { IconLine.IcSun() }) { showAppearanceSheet = true }
-                SettingRow("字号", value = fontScaleName(), icon = { IconLine.IaAA() }) { showFontSheet = true }
-                SettingSwitchRow("思考内容自动折叠", SettingsStore.thinkAutoCollapse) {
+                SettingRow(strings.text(R.string.ui_model), value = ChatEngineName.current(), icon = { IconLine.IcGlobe() }) { showModelSheet = true }
+                SettingRow(strings.text(R.string.ui_appearance), value = appearanceName(strings), icon = { IconLine.IcSun() }) { showAppearanceSheet = true }
+                SettingRow(strings.text(R.string.ui_text_size), value = fontScaleName(strings), icon = { IconLine.IaAA() }) { showFontSheet = true }
+                InterfaceLanguageMenu(Modifier.padding(horizontal = 8.dp))
+                SettingSwitchRow(strings.text(R.string.ui_fold_thinking), SettingsStore.thinkAutoCollapse) {
                     SettingsStore.updateThinkAutoCollapse(it)
                 }
                 // R6-8：深度思考/联网搜索两行删除（聊天框胶囊为唯一开关途径，去重复设置）
@@ -165,48 +190,57 @@ fun SettingsScreen() {
 
             }
 
-            GroupLabel("关于")
+            GroupLabel(if (!byok) "关于" else if (englishByok) "About $standaloneName" else "关于 $standaloneName")
             SettingsCard {
-                SettingRow("本地版本", value = versionText, icon = { IconLine.IcInfo() })
-                SettingRow("隐私政策", icon = { IconLine.IcDoc() }) { Session.navigate(Screen.Privacy) }
+                SettingRow(
+                    if (byok && englishByok) "Local version" else "本地版本",
+                    value = if (byok && englishByok)
+                        Updater.localVersionName(ctx) + " · Build " + Updater.localVersionCode(ctx) else versionText,
+                    icon = { IconLine.IcInfo() },
+                )
+                SettingRow(strings.text(R.string.ui_privacy), icon = { IconLine.IcDoc() }) { Session.navigate(Screen.Privacy) }
                 // #231（属主口径）：key 相关两行仅 BYOK 模式显示，平台账号模式隐藏
                 if (byok) {
                     // #225：用户可验证性——信任用户 CA，用户可用 mitmproxy/Fiddler 自行审计流量
-                    SettingRow("网络流量可使用用户证书工具审计", icon = { IconLine.IcGlobe() })
+                    SettingRow(strings.text(R.string.ui_connection_audit), icon = { IconLine.IcGlobe() })
                     // #226：本地 Key 状态自证（互斥模式：登录账号即物理删除）
                     SettingRow(
-                        "本地保存的 Key",
-                        value = if (ByokStore.hasKey) "已保存（" + ByokStore.keyMasked() + "）" else "未保存",
+                        strings.text(R.string.ui_saved_key),
+                        value = if (ByokStore.hasKey) strings.text(R.string.ui_key_saved, ByokStore.keyMasked()) else strings.text(R.string.ui_key_not_saved),
                         icon = { IconLine.IcInfo() },
                     )
                 }
             }
 
             if (byok) {
-                GroupLabel("本机数据")
+                GroupLabel(strings.text(R.string.ui_local_data))
                 SettingsCard {
-                    SettingRow("清除本机对话数据", danger = true, icon = { IconLine.IcData() }) { confirmClearLocal = true }
+                    SettingRow(if (englishByok) "Delete local conversations" else "清除本机对话数据", danger = true, icon = { IconLine.IcData() }) { confirmClearLocal = true }
                 }
             }
 
             Spacer(Modifier.height(28.dp))
             SettingsCard {
-                SettingRow("帮助与反馈", value = "support@gravbit.invalid", icon = { IconLine.IcHelp() }) {
+                if (byok) {
+                    SettingRow(if (englishByok) "Help and updates" else "帮助与更新", icon = { IconLine.IcHelp() }) {
+                        showStandaloneHelp = true
+                    }
+                } else SettingRow("帮助与反馈", value = "support@gravbit.invalid", icon = { IconLine.IcHelp() }) {
                     try {
                         val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
                             data = android.net.Uri.parse("mailto:support@gravbit.invalid")
                             putExtra(android.content.Intent.EXTRA_SUBJECT, "Gravbit 反馈")
                         }
-                        ctx.startActivity(android.content.Intent.createChooser(intent, "发送邮件"))
+                        ctx.startActivity(android.content.Intent.createChooser(intent, strings.text(R.string.ui_email_send)))
                     } catch (_: Exception) {
-                        GravitToast.show("未找到邮件应用")
+                        GravitToast.show(strings.text(R.string.ui_email_unavailable))
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
             SettingsCard {
                 // Round 3 裁决：退出=黑字（对齐官方 Log out）；数据销毁类保留红
-                SettingRow(if (byok) "退出自带 Key" else "退出登录", danger = false, icon = { IconLine.IcLogout() }) { confirmLogout = true }
+                SettingRow(if (byok) (if (englishByok) "Remove API key" else "移除 API Key") else "退出登录", danger = false, icon = { IconLine.IcLogout() }) { confirmLogout = true }
             }
             Spacer(Modifier.height(28.dp))
 
@@ -216,9 +250,9 @@ fun SettingsScreen() {
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                 ModalBottomSheet(onDismissRequest = { showModelSheet = false }, sheetState = sheetState) {
                     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-                        Text("模型", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
+                        Text(strings.text(R.string.ui_model), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
                         Text(
-                            "图文模型可识图，文字模型仅处理文本",
+                            strings.text(R.string.ui_model_vision_hint),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 8.dp),
@@ -232,7 +266,7 @@ fun SettingsScreen() {
                             SheetPickRow(
                                 label = m.name,
                                 subtitle = cn.funthrive.gravbit.net.Meta.priceOf(m.id),
-                                badge = if (m.vision) "图文" else "文字",
+                                badge = if (m.vision) strings.text(R.string.ui_model_vision) else strings.text(R.string.ui_model_text),
                                 selected = SettingsStore.model == m.id,
                             ) {
                                 SettingsStore.updateModel(m.id)
@@ -255,16 +289,16 @@ fun SettingsScreen() {
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                 ModalBottomSheet(onDismissRequest = { showStatusSheet = false }, sheetState = sheetState) {
                     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-                        Text("DeepSeek 服务状态", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
+                        Text(strings.text(R.string.ui_deepseek_status), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 4.dp))
                         Text(
-                            "异常时先看 DeepSeek 状态页",
+                            strings.text(R.string.ui_status_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 10.dp),
                         )
-                        StatusLinkRow("DeepSeek 实时状态", "https://status.deepseek.com")
-                        StatusLinkRow("第三方监控", "https://www.deepseekstatus.com")
-                        StatusLinkRow("DeepSeek 公告", "https://api-docs.deepseek.com/news")
+                        StatusLinkRow(strings.text(R.string.ui_deepseek_live), "https://status.deepseek.com")
+                        StatusLinkRow(strings.text(R.string.ui_status_third_party), "https://www.deepseekstatus.com")
+                        StatusLinkRow(strings.text(R.string.ui_deepseek_news), "https://api-docs.deepseek.com/news")
                         StatusLinkRow("DeepSeek X", "https://x.com/deepseek_ai")
                     }
                 }
@@ -273,8 +307,8 @@ fun SettingsScreen() {
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                 ModalBottomSheet(onDismissRequest = { showFontSheet = false }, sheetState = sheetState) {
                     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-                        Text("字号", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-                        for ((v, n) in listOf("small" to "小", "simple" to "标准", "large" to "大")) {
+                        Text(strings.text(R.string.ui_text_size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                        for ((v, n) in listOf("small" to strings.text(R.string.ui_text_small), "simple" to strings.text(R.string.ui_text_standard), "large" to strings.text(R.string.ui_text_large))) {
                             SheetPickRow(label = n, selected = SettingsStore.fontScale == v) {
                                 SettingsStore.updateFontScale(v)
                                 showFontSheet = false
@@ -287,8 +321,8 @@ fun SettingsScreen() {
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                 ModalBottomSheet(onDismissRequest = { showAppearanceSheet = false }, sheetState = sheetState) {
                     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-                        Text("外观", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-                        for ((v, n) in listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")) {
+                        Text(strings.text(R.string.ui_appearance), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                        for ((v, n) in listOf("system" to strings.text(R.string.ui_language_system), "light" to strings.text(R.string.ui_light), "dark" to strings.text(R.string.ui_dark))) {
                             SheetPickRow(label = n, selected = SettingsStore.themePreference == v) {
                                 SettingsStore.updateThemePreference(v)
                                 showAppearanceSheet = false
@@ -300,37 +334,42 @@ fun SettingsScreen() {
             }
         }
 
-        if (confirmLogout) {
+        if (confirmLogout && byok) {
+            ByokExitDialog { confirmLogout = false }
+        } else if (confirmLogout) {
             AlertDialog(
                 onDismissRequest = { confirmLogout = false },
-                title = { Text(if (byok) "退出自带 Key" else "退出登录") },
-                text = { Text(if (byok) "将清除本机保存的 API Key 并返回密钥设置。" else "退出后需要重新登录。") },
+                title = { Text(if (byok) (if (englishByok) "Remove API key" else "移除 API Key") else "退出登录") },
+                text = { Text(if (byok) (if (englishByok) "Removes only the saved API key and returns to setup. Conversations, drafts and attachments stay on this device." else "仅移除本机保存的 API Key 并返回设置。对话、草稿和附件保留在此设备。") else "退出后需要重新登录。") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmLogout = false
-                        if (byok) {
-                            // R32（#041-①）：清 BYOK 独立历史/设置，回 guest
-                            Session.exitByokMode()
-                        } else {
-                            Session.logout()
-                        }
-                    }) { Text("确定", color = MaterialTheme.colorScheme.error) }
+                        Session.logout()
+                    }) { Text(strings.text(R.string.ui_confirm), color = MaterialTheme.colorScheme.error) }
                 },
-                dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消") } },
+                dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(strings.text(R.string.ui_cancel)) } },
             )
         }
         if (confirmClearLocal) {
             AlertDialog(
-                onDismissRequest = { confirmClearLocal = false },
-                title = { Text("清除本机对话数据") },
-                text = { Text("将删除本机保存的全部对话记录。仅影响此设备。确定继续吗？") },
+                onDismissRequest = { confirmClearLocal = false; applyByokEraseChoice(ByokEraseChoice.CANCEL, {}, {}) },
+                title = { Text(if (englishByok) "Delete local conversations?" else "清除本机对话数据？") },
+                text = {
+                    Column {
+                        Text(if (englishByok) "This permanently deletes the conversations stored on this device. The history export does not back up unsent drafts or settings." else "此操作将永久删除本机对话记录。历史导出不备份未发送草稿或设置。")
+                        TextButton(onClick = {
+                            confirmClearLocal = false
+                            applyByokEraseChoice(ByokEraseChoice.EXPORT, { Session.navigate(Screen.DataControls) }, {})
+                        }) { Text(if (englishByok) "Open history export" else "打开历史导出") }
+                    }
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmClearLocal = false
-                        AppChat.deleteAllLocal()
-                    }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                        applyByokEraseChoice(ByokEraseChoice.CONFIRM, {}, { AppChat.deleteAllLocal() })
+                    }) { Text(if (englishByok) "Delete conversations" else "删除对话", color = MaterialTheme.colorScheme.error) }
                 },
-                dismissButton = { TextButton(onClick = { confirmClearLocal = false }) { Text("取消") } },
+                dismissButton = { TextButton(onClick = { confirmClearLocal = false }) { Text(if (englishByok) "Cancel" else "取消") } },
             )
         }
     }
@@ -379,7 +418,7 @@ private fun SettingRow(label: String, value: String = "", danger: Boolean = fals
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .padding(vertical = 2.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(14.dp))
@@ -521,16 +560,16 @@ private fun SettingSwitchRow(label: String, checked: Boolean, onChange: (Boolean
     }
 }
 
-private fun fontScaleName(): String = when (SettingsStore.fontScale) {
-    "small" -> "小"
-    "large" -> "大"
-    else -> "标准"
+private fun fontScaleName(strings: InterfaceStrings): String = when (SettingsStore.fontScale) {
+    "small" -> strings.text(R.string.ui_text_small)
+    "large" -> strings.text(R.string.ui_text_large)
+    else -> strings.text(R.string.ui_text_standard)
 }
 
-private fun appearanceName(): String = when (SettingsStore.themePreference) {
-    "light" -> "浅色"
-    "dark" -> "深色"
-    else -> "跟随系统"
+private fun appearanceName(strings: InterfaceStrings): String = when (SettingsStore.themePreference) {
+    "light" -> strings.text(R.string.ui_light)
+    "dark" -> strings.text(R.string.ui_dark)
+    else -> strings.text(R.string.ui_language_system)
 }
 
 /** 当前模型显示名（meta 驱动，未加载回退 id） */

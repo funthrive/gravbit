@@ -46,12 +46,14 @@ object UpdaterPrompt {
     }
 
     fun show() {
+        if (!Updater.hostedUpdatesAvailable) return
         main.post {
             if (Updater.hasUpdate || Updater.downloadState != Updater.DownloadState.Idle) visible = true
         }
     }
 
     fun maybeShow() {
+        if (!Updater.hostedUpdatesAvailable) return
         main.post {
             // #292：失败态不自动弹（红点+账户页入口保留），只有下载中/可安装/新版本才自动弹——
             // 否则下载失败后每次回前台都重复弹失败提醒。

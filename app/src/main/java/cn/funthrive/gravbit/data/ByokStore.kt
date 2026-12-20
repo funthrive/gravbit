@@ -23,12 +23,15 @@ object ByokStore {
     var hasKey by mutableStateOf(false)
         private set
 
+    private val keyRevision = java.util.concurrent.atomic.AtomicLong(0)
     private lateinit var keyFile: File
     private var prefs: android.content.SharedPreferences? = null
 
     fun init(context: android.content.Context) {
         if (this::keyFile.isInitialized) return
         keyFile = File(context.filesDir, "byok_key")
+        // A process death may have left an incomplete, never-active staging file.
+        File(context.filesDir, ".byok_key.pending").delete()
         prefs = context.getSharedPreferences("gravbit_byok", android.content.Context.MODE_PRIVATE)
         mode = if (prefs?.getString("mode", "platform") == "byok") "byok" else "platform"
         hasKey = keyFile.exists() && runCatching { keyFile.readText().isNotBlank() }.getOrDefault(false)
@@ -36,19 +39,32 @@ object ByokStore {
 
     val isByok: Boolean get() = mode == "byok"
 
+    @Synchronized
     fun enter(key: String) {
-        keyFile.writeText(key.trim())
+        writeByokKeyAtomically(keyFile, key.trim())
+        keyRevision.incrementAndGet()
         prefs?.edit()?.putString("mode", "byok")?.apply()
         mode = "byok"
         hasKey = true
     }
 
-    /** 退出 BYOK 回平台登录：清 mode+本地 Key；会话数据保留本地库（与网页端一致） */
-    fun exit() {
+    /** 退出 BYOK 回密钥设置：只清 mode 和本地 Key；不清会话。 */
+    @Synchronized
+    fun exit(): Boolean {
+        keyRevision.incrementAndGet()
+        if (!removeSavedByokKey(keyFile)) return false
         prefs?.edit()?.putString("mode", "platform")?.apply()
-        keyFile.delete()
         mode = "platform"
         hasKey = false
+        return true
+    }
+
+    @Synchronized
+    internal fun activeRequestKey(stillCurrent: () -> Boolean = { true }): String? {
+        val revision = keyRevision.get()
+        return cn.funthrive.gravbit.net.ByokTransport.activeKey(
+            { isByok && keyRevision.get() == revision && stillCurrent() }, ::key,
+        )
     }
 
     fun key(): String = if (hasKey) keyFile.readText().trim() else ""
@@ -69,12 +85,15 @@ object ByokStore {
      * 官方返回形态宽松解析（balance_info[].balance 优先，兼容 balance 字段）；失败返回 null。
      */
     /** 官方 /user/balance：成功返回 "¥<CNY.total_balance>"；401/403 返回「余额不可用」；其余 null（UI 显 —） */
-    fun fetchOfficialBalance(): String? { return try {
+    fun fetchOfficialBalance(): String? {
+        val providerKey = activeRequestKey() ?: return null
+        return try {
         val c = java.net.URL("$OFFICIAL_BASE/user/balance").openConnection() as java.net.HttpURLConnection
+        cn.funthrive.gravbit.net.ByokTransport.pin(c)
         c.connectTimeout = 8000
         c.readTimeout = 10000
         c.requestMethod = "GET"
-        c.setRequestProperty("Authorization", "Bearer ${key()}")
+        c.setRequestProperty("Authorization", "Bearer $providerKey")
         val code = c.responseCode
         if (code == 401 || code == 403) return "余额不可用"
         if (code != 200) return null

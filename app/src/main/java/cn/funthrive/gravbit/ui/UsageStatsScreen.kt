@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun UsageStatsGroup() {
+    val strings = interfaceStrings()
     var expanded by rememberSaveable { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -71,12 +73,12 @@ fun UsageStatsGroup() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "用量统计",
+                strings.text(R.string.surface_usage),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "进入",
+                strings.text(R.string.ui_continue),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -91,6 +93,7 @@ fun UsageStatsGroup() {
  */
 @Composable
 fun UsageStatsScreen() {
+    val strings = interfaceStrings()
     var balance by remember { mutableStateOf<Api.Balance?>(null) }
     var rows by remember { mutableStateOf<List<Api.UsageRow>>(emptyList()) }
     var credits by remember { mutableStateOf<List<Api.RedeemRecord>>(emptyList()) }
@@ -163,7 +166,7 @@ fun UsageStatsScreen() {
                         }
                     }
                     Text(
-                        "用量统计",
+                        strings.text(R.string.surface_usage),
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.align(Alignment.Center),
@@ -172,22 +175,22 @@ fun UsageStatsScreen() {
             }
             item(key = "overview") {
                 if (loading) {
-                    SectionCard(title = "概览") { LoadingLines() }
+                    SectionCard(title = strings.text(R.string.surface_usage_overview)) { LoadingLines() }
                 } else {
-                    SectionCard(title = "概览") {
+                    SectionCard(title = strings.text(R.string.surface_usage_overview)) {
                         val b = balance
                         if (b == null) {
-                            EmptyText(if (loadErr) "加载失败，请稍后重试" else "暂无数据")
+                            EmptyText(if (loadErr) strings.text(R.string.surface_usage_load_failed) else strings.text(R.string.surface_usage_empty))
                         } else {
                             Row(Modifier.fillMaxWidth()) {
-                                StatCell("余额", "￥" + b.balanceDisplay, Modifier.weight(1f))
-                                StatCell("今日消耗", "￥" + b.todayCostDisplay, Modifier.weight(1f))
-                                StatCell("累计消耗", "￥" + b.totalCostDisplay, Modifier.weight(1f))
+                                StatCell(strings.text(R.string.surface_usage_balance), "￥" + b.balanceDisplay, Modifier.weight(1f))
+                                StatCell(strings.text(R.string.surface_usage_today), "￥" + b.todayCostDisplay, Modifier.weight(1f))
+                                StatCell(strings.text(R.string.surface_usage_total), "￥" + b.totalCostDisplay, Modifier.weight(1f))
                             }
                             Spacer(Modifier.height(10.dp))
                             Row(Modifier.fillMaxWidth()) {
-                                StatCell("Token 今日", b.tokensTodayDisplay ?: "—", Modifier.weight(1f))
-                                StatCell("Token 累计", b.tokensTotalDisplay ?: "—", Modifier.weight(1f))
+                                StatCell(strings.text(R.string.surface_usage_tokens_today), b.tokensTodayDisplay ?: "—", Modifier.weight(1f))
+                                StatCell(strings.text(R.string.surface_usage_tokens_total), b.tokensTotalDisplay ?: "—", Modifier.weight(1f))
                                 Spacer(Modifier.weight(1f))
                             }
                         }
@@ -196,11 +199,11 @@ fun UsageStatsScreen() {
             }
             item(key = "dist") {
                 if (loading) {
-                    SectionCard(title = "用量分布") { LoadingLines() }
+                    SectionCard(title = strings.text(R.string.surface_usage_mix)) { LoadingLines() }
                 } else {
-                    SectionCard(title = "用量分布") {
+                    SectionCard(title = strings.text(R.string.surface_usage_mix)) {
                         if (stats.totalCostMicro <= 0L) {
-                            EmptyText("暂无用量记录")
+                            EmptyText(strings.text(R.string.surface_usage_no_activity))
                         } else {
                             DailyTrend(stats.dailyCost)
                             Spacer(Modifier.height(12.dp))
@@ -212,11 +215,11 @@ fun UsageStatsScreen() {
                 }
             }
             item(key = "bills-head") {
-                SectionCard(title = "余额账单", padBody = false) {
+                SectionCard(title = strings.text(R.string.surface_usage_bill), padBody = false) {
                     if (loading) {
                         LoadingLines()
                     } else if (bills.isEmpty()) {
-                        EmptyText("暂无账单记录")
+                        EmptyText(strings.text(R.string.surface_usage_bill_empty))
                     }
                 }
             }
@@ -255,7 +258,7 @@ fun UsageStatsScreen() {
                 }
                 item(key = "bills-tail") {
                     Text(
-                        if (visibleBills < bills.size) "上滑显示更多（${bills.size - visibleBills} 条）" else "共 ${bills.size} 条",
+                        if (visibleBills < bills.size) strings.text(R.string.surface_bill_more, bills.size - visibleBills) else strings.text(R.string.surface_bill_total, bills.size),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -364,7 +367,8 @@ private fun DailyTrend(daily: List<Pair<LocalDate, Long>>) {
 /** 模型份额：按 token 占比的条 + 名称/tokens/费用。 */
 @Composable
 private fun ModelShare(modelTokens: List<Triple<String, Long, String>>, totalTokens: Long) {
-    Text("模型份额", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val strings = interfaceStrings()
+    Text(strings.text(R.string.surface_usage_models), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
     for ((name, tokens, costDisplay) in modelTokens) {
         val frac = if (totalTokens > 0) tokens.toFloat() / totalTokens else 0f
@@ -405,9 +409,10 @@ private fun ModelShare(modelTokens: List<Triple<String, Long, String>>, totalTok
 /** 峰/闲费用占比：一条分段条 + 百分比。 */
 @Composable
 private fun PeakSplit(peakMicro: Long, offMicro: Long) {
+    val strings = interfaceStrings()
     val total = (peakMicro + offMicro).coerceAtLeast(1L)
     val peakFrac = peakMicro.toFloat() / total
-    Text("峰 / 闲占比", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(strings.text(R.string.surface_usage_peak_split), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(6.dp))
     Row(
         Modifier

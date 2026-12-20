@@ -1,6 +1,7 @@
 package cn.funthrive.gravbit.ui
 
 import android.content.Context
+import cn.funthrive.gravbit.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -111,7 +112,7 @@ internal object ShareImageExporter {
                 }
                 is ShareContent.Excerpt -> {
                     composer.beginPage()
-                    composer.emitText("摘录于 ${content.date}", secondary = true, size = 28f, gapAfter = 36)
+                    composer.emitText(interfaceStrings(context).text(R.string.export_ui_excerpt_date, content.date), secondary = true, size = 28f, gapAfter = 36)
                     composer.emitRichMarkdown(content.text)
                 }
                 is ShareContent.Sessions -> content.cards.forEach { card ->
@@ -135,7 +136,7 @@ internal object ShareImageExporter {
                     val canvas = Canvas(bitmap)
                     page.commands.forEach { it(canvas) }
                     FileOutputStream(part).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    if (!part.renameTo(target)) error("无法完成图片文件")
+                    if (!part.renameTo(target)) error(interfaceStrings(context).text(R.string.export_ui_image_finalize_failed))
                     outputs += target
                 } finally {
                     bitmap.recycle()
@@ -163,11 +164,11 @@ internal object ShareImageExporter {
             type = "image/png"
             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(android.content.Intent.createChooser(intent, "分享图片"))
+        context.startActivity(android.content.Intent.createChooser(intent, interfaceStrings(context).text(R.string.export_ui_image_share)))
     }
 
     fun saveToMediaStore(context: Context, file: File, displayName: String) {
-        if (Build.VERSION.SDK_INT < 29) error("API 29 以下使用系统文档选择器")
+        if (Build.VERSION.SDK_INT < 29) error(interfaceStrings(context).text(R.string.export_ui_image_use_picker))
         val values = android.content.ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -175,9 +176,9 @@ internal object ShareImageExporter {
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("无法创建图片")
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error(interfaceStrings(context).text(R.string.export_ui_image_create_failed))
         try {
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("无法写入图片")
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error(interfaceStrings(context).text(R.string.export_ui_image_write_failed))
             values.clear()
             values.put(MediaStore.Images.Media.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -190,7 +191,7 @@ internal object ShareImageExporter {
     fun copyToDocument(context: Context, uri: Uri, file: File) {
         context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             file.inputStream().use { it.copyTo(out) }
-        } ?: error("无法写入所选位置")
+        } ?: error(interfaceStrings(context).text(R.string.export_ui_image_target_failed))
     }
 
     private class Page {
@@ -200,6 +201,7 @@ internal object ShareImageExporter {
     }
 
     private class SharePageComposer(val context: Context, val theme: ShareThemeSnapshot) {
+        private val strings = interfaceStrings(context)
         var activeSession: String? = null
         private val pages = ArrayList<Page>()
         private val retainedBitmaps = ArrayList<Bitmap>()
@@ -212,7 +214,7 @@ internal object ShareImageExporter {
             pages += page
             y = HEADER
             if (continuation) activeSession?.let {
-                emitText("$it（续）", bold = true, size = 36f, gapAfter = 32)
+                emitText(strings.text(R.string.export_ui_continued, it), bold = true, size = 36f, gapAfter = 32)
             }
         }
 
@@ -233,7 +235,7 @@ internal object ShareImageExporter {
             reply.images.forEach { emitImage(it) }
             reply.thinkingSummary?.let { emitText(it, secondary = true, size = 30f, gapAfter = 28) }
             emitRichMarkdown(reply.answer, reply.sourceCount)
-            if (reply.sourceCount > 0) emitText("${reply.sourceCount} 个来源", secondary = true, size = 28f)
+            if (reply.sourceCount > 0) emitText(strings.text(R.string.export_ui_citation_count, reply.sourceCount), secondary = true, size = 28f)
         }
 
         fun emitConversationShare(url: String) {
@@ -259,13 +261,22 @@ internal object ShareImageExporter {
                 canvas.drawRoundRect(card, 26f, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.row })
                 val labelX = (MARGIN + 42).toFloat()
                 val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.text; textSize = 42f; typeface = Typeface.DEFAULT_BOLD }
-                canvas.drawText("扫码继续聊", labelX, (top + 124).toFloat(), label)
+                drawQrLabel(canvas, strings.text(R.string.export_ui_qr_continue), labelX, (top + 124).toFloat(), qrLeft, label)
                 label.color = theme.secondary
                 label.textSize = 28f
                 label.typeface = Typeface.DEFAULT
-                canvas.drawText("查看这组问答", labelX, (top + 174).toFloat(), label)
+                drawQrLabel(canvas, strings.text(R.string.export_ui_qr_open), labelX, (top + 174).toFloat(), qrLeft, label)
                 canvas.drawBitmap(qr, null, qrBounds, null)
             }
+        }
+
+        private fun drawQrLabel(canvas: Canvas, text: String, x: Float, baseline: Float, qrLeft: Int, paint: Paint) {
+            val available = (qrLeft - x - 24f).coerceAtLeast(1f)
+            val width = paint.measureText(text)
+            val original = paint.textSize
+            if (width > available) paint.textSize = original * available / width
+            canvas.drawText(text, x, baseline, paint)
+            paint.textSize = original
         }
 
         fun emitText(
@@ -287,7 +298,7 @@ internal object ShareImageExporter {
         }
 
         fun emitQuestion(text: String) {
-            emitText("问", bold = true, size = 28f, gapAfter = 12)
+            emitText(strings.text(R.string.export_ui_label_question), bold = true, size = 28f, gapAfter = 12)
             emitText(text, size = 36f, bubble = true, gapAfter = 44)
         }
 
@@ -356,7 +367,7 @@ internal object ShareImageExporter {
                             space(18)
                         }
                         is MdChunk.C -> {
-                            emitText(chunk.lang.orEmpty().ifBlank { "代码" }, secondary = true, size = 25f, gapAfter = 10)
+                            emitText(chunk.lang.orEmpty().ifBlank { strings.text(R.string.advanced_code) }, secondary = true, size = 25f, gapAfter = 10)
                             emitText(chunk.code, size = 29f, monospace = true, gapAfter = 36)
                         }
                     }
@@ -432,15 +443,15 @@ internal object ShareImageExporter {
         fun emitImage(ref: ShareImageRef) {
             val file = ref.localFile(context)
             if (file == null) {
-                emitText("图片不可用 · ${ref.name}", secondary = true, size = 30f, bubble = true, gapAfter = 36)
+                emitText(strings.text(R.string.export_ui_image_unavailable_name, ref.name), secondary = true, size = 30f, bubble = true, gapAfter = 36)
                 return
             }
-            if (ref.isThumbnail(file)) emitText("本机缩略图 · ${ref.name}", secondary = true, size = 26f, gapAfter = 12)
-            else if (ref.gif) emitText("GIF · 静态首帧", secondary = true, size = 26f, gapAfter = 12)
+            if (ref.isThumbnail(file)) emitText(strings.text(R.string.export_ui_thumbnail_name, ref.name), secondary = true, size = 26f, gapAfter = 12)
+            else if (ref.gif) emitText(strings.text(R.string.advanced_share_gif), secondary = true, size = 26f, gapAfter = 12)
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, options)
             if (options.outWidth <= 0 || options.outHeight <= 0) {
-                emitText("图片读取失败 · ${ref.name}", secondary = true, size = 30f, bubble = true, gapAfter = 36)
+                emitText(strings.text(R.string.export_ui_image_error_name, ref.name), secondary = true, size = 30f, bubble = true, gapAfter = 36)
                 return
             }
             var sample = 1
@@ -461,7 +472,7 @@ internal object ShareImageExporter {
                 } else {
                     val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
                     if (bitmap != null) emitBitmap(bitmap)
-                    else emitText("图片读取失败 · ${ref.name}", secondary = true, size = 30f, bubble = true, gapAfter = 36)
+                    else emitText(strings.text(R.string.export_ui_image_error_name, ref.name), secondary = true, size = 30f, bubble = true, gapAfter = 36)
                 }
             } finally {
                 decoder?.recycle()
@@ -528,7 +539,7 @@ internal object ShareImageExporter {
                 p.commands += { canvas ->
                     drawBrand(canvas)
                     val footerBaseline = (p.height - 54).toFloat()
-                    canvas.drawText("内容由 AI 生成，仅供参考", MARGIN.toFloat(), footerBaseline, footerPaint)
+                    canvas.drawText(strings.text(R.string.chat_ai_note), MARGIN.toFloat(), footerBaseline, footerPaint)
                     val pageLabel = "${index + 1} / ${pages.size}"
                     canvas.drawText(pageLabel, (WIDTH - MARGIN - footerPaint.measureText(pageLabel)).toFloat(), footerBaseline, footerPaint)
                 }
@@ -538,7 +549,7 @@ internal object ShareImageExporter {
 
         private fun drawBrand(canvas: Canvas) {
             val drawable = context.getDrawable(cn.funthrive.gravbit.R.drawable.brand_lockup)?.mutate()
-                ?: error("缺少 Gravbit 品牌资源")
+                ?: error(strings.text(R.string.export_ui_image_export_missing_brand))
             val height = 60
             val width = height * drawable.intrinsicWidth / drawable.intrinsicHeight
             if (theme.dark) drawable.setTint(theme.text)

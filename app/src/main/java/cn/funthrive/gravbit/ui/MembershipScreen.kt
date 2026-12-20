@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,7 @@ internal fun memberHeaderLine(active: Boolean, expiresAt: String?): String = whe
  */
 @Composable
 fun MembershipGroup() {
+    val strings = interfaceStrings()
     val active = MemberCaps.active
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -77,12 +79,12 @@ fun MembershipGroup() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (active) "会员：已开通" else "会员：未开通",
+                if (active) strings.text(R.string.surface_member_label_active) else strings.text(R.string.surface_member_label_inactive),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "（查看会员）",
+                strings.text(R.string.surface_member_view),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.clickable { Session.navigate(Screen.Membership) },
@@ -94,6 +96,7 @@ fun MembershipGroup() {
 /** #184：会员展示页。唯一会员，月付/年付卡片；按钮“即将开放”，不接支付。 */
 @Composable
 fun MembershipScreen() {
+    val strings = interfaceStrings()
     var plans by remember { mutableStateOf<Api.MembershipPlans?>(null) }
     // #254：接口失败→价格区显示「会员价加载失败」+购买按钮禁用；绝不回退写死价格展示
     var plansFailed by remember { mutableStateOf(false) }
@@ -180,7 +183,7 @@ fun MembershipScreen() {
                             )
                         )
                     }.isSuccess
-                    if (!ok) orderMsg = "无法打开支付页，请重试"
+                    if (!ok) orderMsg = strings.text(R.string.surface_member_payment_open_failed)
                 }
                 is Api.Result.Err -> {
                     if (r.status == 401) {
@@ -190,7 +193,7 @@ fun MembershipScreen() {
                     if (r.status == 404 || r.status == 501) {
                         purchasable = false
                     } else {
-                        orderMsg = r.message.ifBlank { "下单失败，请稍后重试" }
+                        orderMsg = r.message.ifBlank { strings.text(R.string.surface_member_order_failed) }
                     }
                 }
             }
@@ -222,7 +225,7 @@ fun MembershipScreen() {
                     }
                 }
                 Text(
-                    p?.name ?: "Gravbit 会员",
+                    p?.name ?: strings.text(R.string.surface_member_plan),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.Center),
@@ -243,19 +246,19 @@ fun MembershipScreen() {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 PlanCard(
-                    title = "月付",
+                    title = strings.text(R.string.surface_member_month),
                     price = when {
                         monthlyPrice != null -> "￥" + monthlyPrice.priceDisplay
-                        p?.enabled == false -> "暂未开放"
-                        p != null -> "价格待配置"
-                        plansFailed -> "会员价加载失败"
-                        else -> "加载中…"
+                        p?.enabled == false -> strings.text(R.string.surface_member_not_open)
+                        p != null -> strings.text(R.string.surface_member_unpriced)
+                        plansFailed -> strings.text(R.string.surface_member_price_failed)
+                        else -> strings.text(R.string.surface_loading)
                     },
-                    unit = if (monthlyPrice != null) "每月" else "",
+                    unit = if (monthlyPrice != null) strings.text(R.string.surface_member_per_month) else "",
                     buttonLabel = when {
-                        active -> "续费"
-                        purchasable -> "开通月付"
-                        else -> "即将开放"
+                        active -> strings.text(R.string.surface_member_renew)
+                        purchasable -> strings.text(R.string.surface_member_start_month)
+                        else -> strings.text(R.string.surface_member_soon)
                     },
                     buttonEnabled = p?.enabled == true && monthlyPrice != null && purchasable && !orderBusy,
                     busy = orderBusy,
@@ -263,20 +266,20 @@ fun MembershipScreen() {
                     modifier = Modifier.weight(1f),
                 )
                 PlanCard(
-                    title = "年付",
+                    title = strings.text(R.string.surface_member_year),
                     price = when {
                         annualPrice != null -> "￥" + annualPrice.priceDisplay
-                        p?.enabled == false -> "暂未开放"
-                        p != null -> "价格待配置"
-                        plansFailed -> "会员价加载失败"
-                        else -> "加载中…"
+                        p?.enabled == false -> strings.text(R.string.surface_member_not_open)
+                        p != null -> strings.text(R.string.surface_member_unpriced)
+                        plansFailed -> strings.text(R.string.surface_member_price_failed)
+                        else -> strings.text(R.string.surface_loading)
                     },
                     unit = p?.annualMonthlyEquivalent.orEmpty().takeIf { annualPrice != null && it.isNotBlank() }
-                        ?.let { "折合 ￥$it/月" }.orEmpty(),
+                        ?.let { strings.text(R.string.surface_membership_cost_each_month, it) }.orEmpty(),
                     buttonLabel = when {
-                        active -> "续费"
-                        purchasable -> "开通年付"
-                        else -> "即将开放"
+                        active -> strings.text(R.string.surface_member_renew)
+                        purchasable -> strings.text(R.string.surface_member_start_year)
+                        else -> strings.text(R.string.surface_member_soon)
                     },
                     buttonEnabled = p?.enabled == true && annualPrice != null && purchasable && !orderBusy,
                     busy = orderBusy,
@@ -297,7 +300,7 @@ fun MembershipScreen() {
             if (purchasable && !active) {
                 // #231：支付完成后自动开通生效，无需回填订单号
                 Text(
-                    if (polling) "支付完成后自动开通生效，正在确认支付结果…" else "支付完成后自动开通生效。",
+                    if (polling) strings.text(R.string.surface_member_payment_confirming) else strings.text(R.string.surface_member_payment_automatic),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -305,7 +308,7 @@ fun MembershipScreen() {
             }
 
             Text(
-                "会员权益",
+                strings.text(R.string.surface_member_benefits),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
@@ -315,7 +318,7 @@ fun MembershipScreen() {
             val benefitRows = buildBenefitRows(p)
             if (benefitRows.isEmpty()) {
                 Text(
-                    "暂无权益",
+                    strings.text(R.string.surface_member_benefits_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -332,7 +335,7 @@ fun MembershipScreen() {
                 )
             }
             Text(
-                if (purchasable) "会员一次付费，到期后不自动续费。" else "会员服务尚未开放购买，当前页面仅作展示。",
+                if (purchasable) strings.text(R.string.surface_member_one_time) else strings.text(R.string.surface_member_preview_only),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 18.dp, bottom = 28.dp),
@@ -352,6 +355,7 @@ private fun PlanCard(
     onButtonClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = interfaceStrings()
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = gravbitCardBg()),
@@ -378,7 +382,7 @@ private fun PlanCard(
                 enabled = buttonEnabled && !busy,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(),
-            ) { Text(if (busy && buttonEnabled) "下单中" else buttonLabel) }
+            ) { Text(if (busy && buttonEnabled) strings.text(R.string.surface_member_ordering) else buttonLabel) }
         }
     }
 }
@@ -439,6 +443,7 @@ internal fun buildBenefitRows(p: Api.MembershipPlans?): List<BenefitRow> {
 /** #198：权益单表（权益项目｜普通用户｜会员用户），会员列分色强调；360/390 下三列自适应换行不溢出。 */
 @Composable
 private fun BenefitsTable(rows: List<BenefitRow>) {
+    val strings = interfaceStrings()
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = gravbitCardBg()),
@@ -448,19 +453,19 @@ private fun BenefitsTable(rows: List<BenefitRow>) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp)) {
                 Text(
-                    "权益项目",
+                    strings.text(R.string.surface_member_benefit_name),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1.25f),
                 )
                 Text(
-                    "普通用户",
+                    strings.text(R.string.surface_member_standard_user),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    "会员用户",
+                    strings.text(R.string.surface_member_member_user),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,

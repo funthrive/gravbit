@@ -1,5 +1,7 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,31 +51,52 @@ import cn.funthrive.gravbit.data.FirstRun
 import cn.funthrive.gravbit.ui.icons.IconLine
 import cn.funthrive.gravbit.ui.theme.gravbitCardBg
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** R14：导入历史教程页（三步；链接导入 + zip 上传两路；文案三端统一） */
 @Composable
 fun ImportTutorialScreen() {
-    val ctx = LocalContext.current
+    val strings = interfaceStrings()
+        val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val importEnglish = interfaceIsEnglish()
+    val standalone = cn.funthrive.gravbit.data.ByokStore.isByok
     var busy by remember { mutableStateOf(false) }
     var importCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val importGeneration = remember { ImportGeneration() }
+    var importJob by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(importGeneration) {
+        onDispose { importGeneration.invalidate(); importJob?.cancel() }
+    }
     var linkDialog by remember { mutableStateOf(false) }
     var linkText by remember { mutableStateOf("") }
 
     fun finishImport(res: HistoryArchive.ImportResult) {
+        if (res.writeFailures > 0) {
+            if (res.changedIds.isNotEmpty()) scope.launch { AppChat.reloadSessions() }
+            busy = false
+            GravitToast.show(zipImportSummary(res, importEnglish))
+            return
+        }
         scope.launch { AppChat.reloadSessions() }
         FirstRun.markImportTutorialDone(ctx)
-        GravitToast.show(summarize(res))
+        GravitToast.show(zipImportSummary(res, importEnglish))
         busy = false
         Session.navigateBack(Screen.DataControls)
         // R22：platform 模式导入完成→对变更会话一次性 push-chunk（BYOK 纯本地）
         if (!cn.funthrive.gravbit.data.ByokStore.isByok && res.changedIds.isNotEmpty()) {
             scope.launch {
                 val pr = cn.funthrive.gravbit.net.Sync.pushSessions(AppChat.storeForSync(), res.changedIds)
-                if (pr.failed.isEmpty()) GravitToast.show("已同步 " + pr.pushed + " 个会话")
-                else GravitToast.show("同步失败 " + pr.failed.size + " 个，可在数据控制重试", 2200)
+                if (pr.failed.isEmpty()) GravitToast.show(strings.text(R.string.advanced_import_sync_done, pr.pushed))
+                else GravitToast.show(strings.text(R.string.advanced_import_sync_failed, pr.failed.size), 2200)
             }
         }
     }
@@ -83,22 +106,66 @@ fun ImportTutorialScreen() {
         GravitToast.show(msg)
     }
 
-    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            busy = true
-            importCount = 0
-            scope.launch {
-                val r = withContext(Dispatchers.IO) {
-                    runCatching {
-                        ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                            HistoryArchive.importZip(ins, AppChat.storeForSync()) { n -> scope.launch { importCount = n } }
+    fun launchImport(
+        open: suspend () -> java.io.InputStream?,
+        readFailure: String,
+    ) {
+        val token = importGeneration.begin() ?: return
+        busy = true
+        importCount = 0
+        val importTarget = AppChat.storeForSync()
+        importJob = scope.launch {
+            val parentJob = coroutineContext.job
+            val outcome = try {
+                withContext(Dispatchers.IO) {
+                    parentJob.ensureActive()
+                    open()?.use { ins ->
+                        fun stillCurrent() {
+                            parentJob.ensureActive()
+                            if (standalone && (AppChat.storeForSync() !== importTarget ||
+                                    !cn.funthrive.gravbit.data.ByokStore.isByok)) {
+                                throw CancellationException("Local history scope changed")
+                            }
                         }
-                    }
+                        fun progress(n: Int) {
+                            scope.launch {
+                                if (importGeneration.isCurrent(token)) importCount = n
+                            }
+                        }
+                        val result = if (standalone) localZipImportLock.withLock {
+                            stillCurrent()
+                            HistoryArchive.importValidatedLocalZip(ins, importTarget, ::stillCurrent, ::progress)
+                        } else HistoryArchive.importZip(ins, importTarget, ::progress)
+                        ZipTutorialOutcome.Complete(result)
+                    } ?: ZipTutorialOutcome.Error(readFailure)
                 }
-                val res = r.getOrNull()
-                if (res != null) finishImport(res) else failImport("导入失败：格式不符")
+            } catch (cancel: CancellationException) {
+                if (importGeneration.finish(token)) {
+                    busy = false
+                    importJob = null
+                }
+                throw cancel
+            } catch (_: HistoryArchive.LocalZipLimitException) {
+                ZipTutorialOutcome.Error(if (importEnglish) "This archive is too large. Choose a smaller export." else "归档过大，请选择较小的导出文件。")
+            } catch (read: ZipReadFailure) {
+                ZipTutorialOutcome.Error(read.safeMessage)
+            } catch (_: Exception) {
+                ZipTutorialOutcome.Error(if (importEnglish) "Could not import this ZIP." else "无法导入该 ZIP。")
+            }
+            if (!importGeneration.finish(token)) return@launch
+            importJob = null
+            when (outcome) {
+                is ZipTutorialOutcome.Complete -> finishImport(outcome.result)
+                is ZipTutorialOutcome.Error -> failImport(outcome.message)
             }
         }
+    }
+
+    val zipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) launchImport(
+            open = { ctx.contentResolver.openInputStream(uri) },
+            readFailure = if (importEnglish) "Could not open the local ZIP." else "无法打开本地 ZIP。",
+        )
     }
 
     Scaffold { padding ->
@@ -107,7 +174,11 @@ fun ImportTutorialScreen() {
         ) {
             Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Surface(
-                    onClick = { Session.navigateBack(Screen.DataControls) },
+                    onClick = {
+                        importGeneration.invalidate()
+                        importJob?.cancel()
+                        Session.navigateBack(Screen.DataControls)
+                    },
                     shape = CircleShape,
                     color = gravbitCardBg(),
                     modifier = Modifier.align(Alignment.CenterStart).size(40.dp),
@@ -119,13 +190,15 @@ fun ImportTutorialScreen() {
                 Text("导入历史", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
             }
             Text(
-                "从 DeepSeek 导入历史",
+                strings.text(R.string.advanced_import_from_deepseek),
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
             )
             Text(
-                "本地已有对话会保留，导入内容按时间自动与本地整合。",
+                if (standalone && importEnglish) "Existing conversations stay. Leaving stops remaining work; entries already saved stay on this device."
+                else if (standalone) "已有对话会保留。离开会停止后续导入，已经保存的条目仍留在此设备。"
+                else "本地已有对话会保留，导入内容按时间自动与本地整合。",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 12.dp),
@@ -143,7 +216,7 @@ fun ImportTutorialScreen() {
                 body = "等待完成，历史按时间自动与本地整合。",
             )
             Text(
-                "注：链接约 7 天过期，过期请重新导出。",
+                strings.text(R.string.advanced_import_link_expires),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -152,13 +225,13 @@ fun ImportTutorialScreen() {
                 onClick = { linkDialog = true },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("粘贴链接导入") }
+            ) { Text(strings.text(R.string.advanced_import_link_button)) }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { zipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("上传 zip 文件") }
+            ) { Text(strings.text(R.string.advanced_import_zip_file)) }
             if (busy) {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -170,7 +243,7 @@ fun ImportTutorialScreen() {
                         BusyMark(Modifier.size(14.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(
-                            if (importCount > 0) "导入中…已处理 $importCount 项" else "导入中…",
+                            if (importCount > 0) strings.text(R.string.advanced_import_progress, importCount) else strings.text(R.string.advanced_import_in_progress),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -184,7 +257,7 @@ fun ImportTutorialScreen() {
     if (linkDialog) {
         AlertDialog(
             onDismissRequest = { linkDialog = false },
-            title = { Text("粘贴下载链接") },
+            title = { Text(strings.text(R.string.advanced_import_paste)) },
             text = {
                 Column {
                     OutlinedTextField(
@@ -207,37 +280,35 @@ fun ImportTutorialScreen() {
                     val url = linkText.trim()
                     linkDialog = false
                     if (url.isBlank()) {
-                        GravitToast.show("请先粘贴链接")
+                        GravitToast.show(strings.text(R.string.advanced_import_paste_first))
                         return@TextButton
                     }
-                    busy = true
-                    importCount = 0
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) {
+                    launchImport(
+                        open = {
                             when (val dl = ImportLink.download(url)) {
-                                is ImportLink.Result.Err -> dl.userMsg
-                                is ImportLink.Result.Ok -> {
-                                    runCatching {
-                                        HistoryArchive.importZip(java.io.ByteArrayInputStream(dl.bytes), AppChat.storeForSync()) { n -> scope.launch { importCount = n } }
-                                    }.fold(
-                                        onSuccess = { res -> finishImport(res); null },
-                                        onFailure = { "导入失败：格式不符" },
-                                    )
-                                }
+                                is ImportLink.Result.Ok -> java.io.ByteArrayInputStream(dl.bytes)
+                                is ImportLink.Result.Err -> throw ZipReadFailure(
+                                    if (importEnglish) "Could not download this archive. Check the link or import a local ZIP."
+                                    else "无法下载归档，请检查链接或改用本地 ZIP。",
+                                )
                             }
-                        }
-                        if (r != null) failImport(r)
-                    }
+                        },
+                        readFailure = if (importEnglish) "Could not download this archive." else "无法下载归档。",
+                    )
                 }) { Text("导入") }
             },
-            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text(strings.text(R.string.ui_cancel)) } },
         )
     }
 }
 
-private fun summarize(res: HistoryArchive.ImportResult): String =
-    "新增 " + res.addedSessions + " 个会话，合并 " + res.mergedMessages + " 条消息" +
-        if (res.skipped > 0) "，跳过 " + res.skipped + " 个" else ""
+private val localZipImportLock = Mutex()
+private class ZipReadFailure(val safeMessage: String) : Exception()
+
+private sealed interface ZipTutorialOutcome {
+    data class Complete(val result: HistoryArchive.ImportResult) : ZipTutorialOutcome
+    data class Error(val message: String) : ZipTutorialOutcome
+}
 
 @Composable
 private fun StepCard(title: String, body: String) {
@@ -257,6 +328,7 @@ private fun StepCard(title: String, body: String) {
 /** R14：首次使用且无历史 → 引导浮层（三步文案） */
 @Composable
 fun ImportTutorialPrompt(onLater: () -> Unit, onImport: () -> Unit) {
+    val strings = interfaceStrings()
     Dialog(onDismissRequest = onLater, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -270,38 +342,38 @@ fun ImportTutorialPrompt(onLater: () -> Unit, onImport: () -> Unit) {
                     .padding(20.dp),
             ) {
                 Text(
-                    "从 DeepSeek 导入历史",
+                    strings.text(R.string.advanced_import_from_deepseek),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
                 )
                 Text(
-                    "① 打开 DeepSeek → 设置 → 数据管理 → 导出所有历史对话 → 复制下载链接",
+                    strings.text(R.string.advanced_prompt_export),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
                 Text(
-                    "② 回到 Gravbit → 数据管理 → 导入历史 → 粘贴链接或上传 zip",
+                    strings.text(R.string.advanced_prompt_import),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
                 Text(
-                    "③ 等待完成，历史按时间自动与本地整合。",
+                    strings.text(R.string.advanced_prompt_finish),
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "注：链接约 7 天过期，过期请重新导出。",
+                    strings.text(R.string.advanced_import_link_expires),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onLater) { Text("稍后") }
+                    TextButton(onClick = onLater) { Text(strings.text(R.string.flow_update_later)) }
                     Spacer(Modifier.size(8.dp))
-                    Button(onClick = onImport) { Text("去导入") }
+                    Button(onClick = onImport) { Text(strings.text(R.string.advanced_import_now)) }
                 }
             }
         }

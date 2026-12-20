@@ -979,8 +979,11 @@ object Api {
 
     /** 通用附件上传：purpose 必须排在 file 之前；图片不调用本方法（无 purpose）。 */
     fun uploadDocument(bytes: ByteArray, filename: String, mime: String, purpose: String): Result<String> {
-        val base = if (cn.funthrive.gravbit.data.ByokStore.isByok && cn.funthrive.gravbit.data.ByokStore.hasKey)
-            cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE else Http.BASE
+        val key = cn.funthrive.gravbit.data.ByokStore.activeRequestKey()
+        if (key == null) {
+            return Result.Err(401, "BYOK_NO_KEY", "Save a DeepSeek API key to upload. / 请先保存 DeepSeek API Key。")
+        }
+        val base = cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE
         val boundary = "----gravbit" + System.nanoTime()
         val crlf = "\r\n"
         val bos = java.io.ByteArrayOutputStream()
@@ -998,21 +1001,19 @@ object Api {
             contentType = "multipart/form-data; boundary=$boundary",
             extraHeaders = mapOf(
                 "anthropic-beta" to "files-api-2025-04-14",
-                "x-api-key" to if (base.contains("deepseek.com")) cn.funthrive.gravbit.data.ByokStore.key() else Http.PLACEHOLDER_KEY,
+                "x-api-key" to key,
             ),
             readTimeoutMs = 120_000,
-            useCookie = !base.contains("deepseek.com"),
         )
         if (resp.status != 200) {
-            val (code, msg) = Http.errorBody(resp)
-            return Result.Err(resp.status, code, msg.ifBlank { "附件上传失败" })
+            val safe = cn.funthrive.gravbit.data.byokProviderFailure(resp.status)
+            return Result.Err(resp.status, safe.code, safe.message)
         }
         return try {
             val id = JSONObject(resp.text()).getString("id")
-            android.util.Log.d("GravbitAtt", "uploadDocument id=$id purpose=$purpose name=$filename mime=$mime bytes=${bytes.size}")
             Result.Ok(id)
         } catch (e: Exception) {
-            Result.Err(resp.status, "BAD_RESPONSE", e.message ?: "")
+            Result.Err(resp.status, "BAD_RESPONSE", "DeepSeek returned an invalid response. / DeepSeek 返回了无效响应。")
         }
     }
 
@@ -1044,82 +1045,7 @@ object Api {
         onRetry: ((Int) -> Unit)? = null,
         onUploadComplete: (() -> Unit)? = null,
     ): Result<SplitResult> {
-        val boundary = "----gravbit" + System.nanoTime()
-        val crlf = "\r\n"
-        val header = ("--$boundary$crlf" +
-            "Content-Disposition: form-data; name=\"file\"; filename=\"$filename\"$crlf" +
-            "Content-Type: $mime$crlf$crlf").toByteArray(Charsets.UTF_8)
-        val footer = ("$crlf--$boundary--$crlf").toByteArray(Charsets.UTF_8)
-        // #259：网络类失败（UnknownHost/IOException → status=0）自动重试一次，指数退避 1.5s 起步；
-        // 429/4xx 业务错误（有响应）不重试。重试仍失败按原错误映射展示。
-        var attempt = 0
-        var resp = Http.Resp(0, ByteArray(0), null)
-        while (true) {
-            resp = Http.requestMultipartFile(
-                Http.BASE + "/api/v1/files/split", header, file, footer,
-                "multipart/form-data; boundary=$boundary",
-                readTimeoutMs = 600_000,
-                onProgress = onProgress,
-                onUploadComplete = onUploadComplete,
-            )
-            if (resp.status == 0 && attempt == 0) {
-                attempt++
-                android.util.Log.d("GravbitSplit", "network fail -> retry attempt=$attempt filename=$filename")
-                onRetry?.invoke(attempt)
-                try { Thread.sleep(1500L * attempt) } catch (_: InterruptedException) { }
-                continue
-            }
-            break
-        }
-        if (resp.status !in 200..299) {
-            val (code, msg) = Http.errorBody(resp)
-            return Result.Err(resp.status, code, msg.ifBlank { "拆分失败" })
-        }
-        return try {
-            val o = JSONObject(resp.text())
-            val arr = o.optJSONArray("parts") ?: org.json.JSONArray()
-            val parts = ArrayList<SplitPart>()
-            for (i in 0 until arr.length()) {
-                val p = arr.optJSONObject(i) ?: continue
-                val fid = p.optString("file_id").trim()
-                if (fid.isBlank()) continue
-                parts.add(
-                    SplitPart(
-                        fileId = fid,
-                        filename = p.optString("filename").ifBlank { "$filename · 第${i + 1}片" },
-                        sizeBytes = p.optLong("size_bytes", 0L),
-                        pages = p.optInt("pages", 0),
-                    ),
-                )
-            }
-            if (parts.isEmpty()) {
-                Result.Err(resp.status, "BAD_RESPONSE", "拆分结果为空")
-            } else {
-                val feeMicro = o.optLong("fee_micro", 0L)
-                val rawPrice = o.optString("price_display").trim()
-                val priceDisplay = when {
-                    rawPrice.isEmpty() -> if (feeMicro > 0L) {
-                        "¥" + String.format(java.util.Locale.US, "%.2f", feeMicro / 1_000_000.0)
-                    } else ""
-                    rawPrice.startsWith("¥") || rawPrice.startsWith("￥") -> rawPrice
-                    else -> "¥$rawPrice"
-                }
-                val r = SplitResult(
-                    jobId = o.optString("job_id"),
-                    count = o.optInt("count", parts.size),
-                    feeMicro = feeMicro,
-                    priceDisplay = priceDisplay,
-                    parts = parts,
-                )
-                android.util.Log.d(
-                    "GravbitAtt",
-                    "splitFile ok job=${r.jobId} count=${r.count} fee_micro=${r.feeMicro} price=${r.priceDisplay} bytes=${file.length()}",
-                )
-                Result.Ok(r)
-            }
-        } catch (e: Exception) {
-            Result.Err(resp.status, "BAD_RESPONSE", e.message ?: "")
-        }
+        return Result.Err(0, "BYOK_UNSUPPORTED", "Cloud splitting is not available in the standalone app. Try a smaller supported file. / 独立版不调用云端分片，请尝试较小的支持文件。")
     }
 
     /** 通用附件上传（文件流式，不把整份 49MiB 复制进内存）。 */
@@ -1131,8 +1057,11 @@ object Api {
         onProgress: ((Long) -> Unit)? = null,
         onUploadComplete: (() -> Unit)? = null,
     ): Result<String> {
-        val base = if (cn.funthrive.gravbit.data.ByokStore.isByok && cn.funthrive.gravbit.data.ByokStore.hasKey)
-            cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE else Http.BASE
+        val key = cn.funthrive.gravbit.data.ByokStore.activeRequestKey()
+        if (key == null) {
+            return Result.Err(401, "BYOK_NO_KEY", "Save a DeepSeek API key to upload. / 请先保存 DeepSeek API Key。")
+        }
+        val base = cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE
         val boundary = "----gravbit" + System.nanoTime()
         val crlf = "\r\n"
         val header = ("--$boundary$crlf" +
@@ -1147,23 +1076,21 @@ object Api {
             "multipart/form-data; boundary=$boundary",
             extraHeaders = mapOf(
                 "anthropic-beta" to "files-api-2025-04-14",
-                "x-api-key" to if (base.contains("deepseek.com")) cn.funthrive.gravbit.data.ByokStore.key() else Http.PLACEHOLDER_KEY,
+                "x-api-key" to key,
             ),
             readTimeoutMs = 120_000,
-            useCookie = !base.contains("deepseek.com"),
             onProgress = onProgress,
             onUploadComplete = onUploadComplete,
         )
         if (resp.status != 200) {
-            val (code, msg) = Http.errorBody(resp)
-            return Result.Err(resp.status, code, msg.ifBlank { "附件上传失败" })
+            val safe = cn.funthrive.gravbit.data.byokProviderFailure(resp.status)
+            return Result.Err(resp.status, safe.code, safe.message)
         }
         return try {
             val id = JSONObject(resp.text()).getString("id")
-            android.util.Log.d("GravbitAtt", "uploadDocument id=$id purpose=$purpose name=$filename mime=$mime bytes=${file.length()}")
             Result.Ok(id)
         } catch (e: Exception) {
-            Result.Err(resp.status, "BAD_RESPONSE", e.message ?: "")
+            Result.Err(resp.status, "BAD_RESPONSE", "DeepSeek returned an invalid response. / DeepSeek 返回了无效响应。")
         }
     }
 
@@ -1206,40 +1133,14 @@ object Api {
 
     /** POST /api/v1/files/local（文件流式，仅存储附件）。 */
     fun uploadLocalOnlyFile(file: java.io.File, filename: String, mime: String, onProgress: ((Long) -> Unit)? = null): Result<String> {
-        if (cn.funthrive.gravbit.data.ByokStore.isByok) return Result.Err(0, "BYOK_UNSUPPORTED", "自带 Key 模式不支持仅存储附件")
-        val boundary = "----gravbit" + System.nanoTime()
-        val crlf = "\r\n"
-        val header = ("--$boundary$crlf" +
-            "Content-Disposition: form-data; name=\"file\"; filename=\"$filename\"$crlf" +
-            "Content-Type: $mime$crlf$crlf").toByteArray(Charsets.UTF_8)
-        val footer = ("$crlf--$boundary--$crlf").toByteArray(Charsets.UTF_8)
-        val resp = Http.requestMultipartFile(
-            Http.BASE + "/api/v1/files/local", header, file, footer,
-            "multipart/form-data; boundary=$boundary",
-            readTimeoutMs = 120_000,
-            onProgress = onProgress,
-        )
-        if (resp.status !in 200..299) {
-            val (code, msg) = Http.errorBody(resp)
-            return Result.Err(resp.status, code, msg.ifBlank { "仅存储附件上传失败" })
-        }
-        return try {
-            val o = JSONObject(resp.text())
-            val id = o.optString("id").ifBlank {
-                o.optString("file_id").ifBlank { o.optJSONObject("file")?.optString("id").orEmpty() }
-            }
-            if (id.isBlank()) Result.Err(resp.status, "BAD_RESPONSE", "服务端未返回附件 id")
-            else {
-                android.util.Log.d("GravbitAtt", "uploadLocalOnly id=$id name=$filename mime=$mime bytes=${file.length()}")
-                Result.Ok(id)
-            }
-        } catch (e: Exception) {
-            Result.Err(resp.status, "BAD_RESPONSE", e.message ?: "")
-        }
+        return Result.Err(0, "BYOK_UNSUPPORTED", "This file was not uploaded. Choose a supported document. / 此文件未上传，请选用支持的文档。")
     }
 
     /** GET /api/v1/files/:id/content：登录+归属，字节流（图片 inline/文档 attachment）。 */
     fun fileContent(fileId: String): Result<FileContent> {
+        if (cn.funthrive.gravbit.data.ByokStore.isByok) {
+            return Result.Err(0, "BYOK_LOCAL_COPY_MISSING", "Original is not on this device. / 此设备没有原件。")
+        }
         val resp = Http.request(
             "/api/v1/files/" + java.net.URLEncoder.encode(fileId, "UTF-8") + "/content",
             readTimeoutMs = 120_000,
@@ -1255,8 +1156,11 @@ object Api {
     /** POST /anthropic/v1/files 图片上传（multipart，purpose 不传=图片；beta 头必带）。
      *  平台=gate 转发；BYOK=官方直连本地 Key（§5.3）。返回 file_id。 */
     fun uploadImage(bytes: ByteArray, filename: String, mime: String): Result<String> {
-        val base = if (cn.funthrive.gravbit.data.ByokStore.isByok && cn.funthrive.gravbit.data.ByokStore.hasKey)
-            cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE else Http.BASE
+        val key = cn.funthrive.gravbit.data.ByokStore.activeRequestKey()
+        if (key == null) {
+            return Result.Err(401, "BYOK_NO_KEY", "Save a DeepSeek API key to upload. / 请先保存 DeepSeek API Key。")
+        }
+        val base = cn.funthrive.gravbit.data.ByokStore.OFFICIAL_BASE
         val boundary = "----gravbit" + System.nanoTime()
         val crlf = "\r\n"
         val bos = java.io.ByteArrayOutputStream()
@@ -1272,19 +1176,18 @@ object Api {
             contentType = "multipart/form-data; boundary=$boundary",
             extraHeaders = mapOf(
                 "anthropic-beta" to "files-api-2025-04-14",
-                "x-api-key" to if (base.contains("deepseek.com")) cn.funthrive.gravbit.data.ByokStore.key() else Http.PLACEHOLDER_KEY,
+                "x-api-key" to key,
             ),
             readTimeoutMs = 120_000,
-            useCookie = !base.contains("deepseek.com"),
         )
         if (resp.status != 200) {
-            val (code, msg) = Http.errorBody(resp)
-            return Result.Err(resp.status, code, msg.ifBlank { "附件上传失败" })
+            val safe = cn.funthrive.gravbit.data.byokProviderFailure(resp.status)
+            return Result.Err(resp.status, safe.code, safe.message)
         }
         return try {
             Result.Ok(JSONObject(resp.text()).getString("id"))
         } catch (e: Exception) {
-            Result.Err(resp.status, "BAD_RESPONSE", e.message ?: "")
+            Result.Err(resp.status, "BAD_RESPONSE", "DeepSeek returned an invalid response. / DeepSeek 返回了无效响应。")
         }
     }
 

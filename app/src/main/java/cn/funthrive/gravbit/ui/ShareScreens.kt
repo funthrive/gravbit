@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +69,7 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SharePreviewScreen(requestId: Long, onBack: () -> Unit) {
+    val strings = interfaceStrings()
     val request = ShareRequest.full?.takeIf { it.id == requestId }
     if (request == null) { onBack(); return }
     ShareTheme(request.theme) {
@@ -77,9 +79,9 @@ internal fun SharePreviewScreen(requestId: Long, onBack: () -> Unit) {
                 .safeDrawingPadding(),
         ) {
             val title = when (val content = request.content) {
-                is ShareContent.Sessions -> "会话分享"
-                is ShareContent.Reply -> content.reply.title ?: "回复分享"
-                is ShareContent.Excerpt -> "摘录分享"
+                is ShareContent.Sessions -> strings.text(R.string.advanced_share_thread)
+                is ShareContent.Reply -> content.reply.title ?: strings.text(R.string.advanced_share_reply)
+                is ShareContent.Excerpt -> strings.text(R.string.advanced_share_excerpt)
             }
             CenterAlignedTopAppBar(
                 title = {
@@ -90,7 +92,7 @@ internal fun SharePreviewScreen(requestId: Long, onBack: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                navigationIcon = { TextButton(onClick = onBack) { Text(strings.text(R.string.flow_back)) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
             val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
@@ -106,12 +108,13 @@ internal fun SharePreviewScreen(requestId: Long, onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ShareExcerptHost() {
+    val strings = interfaceStrings()
     val request = ShareRequest.excerpt ?: return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     ShareTheme(request.theme) {
         ModalBottomSheet(onDismissRequest = { ShareRequest.clearExcerpt() }, sheetState = state, containerColor = MaterialTheme.colorScheme.surface) {
-            Text("分享摘录", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
+            Text(strings.text(R.string.advanced_share_excerpt_action), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
             ShareCards(request.content, Modifier.heightIn(max = 480.dp).verticalScroll(scrollState).padding(horizontal = 14.dp))
             ShareActions(request.content, request.theme)
         }
@@ -169,6 +172,7 @@ private fun ReplyCard(reply: ShareReply) {
 
 @Composable
 private fun ReplyContent(reply: ShareReply) {
+    val strings = interfaceStrings()
     if (reply.question.isNotBlank()) QuestionBubble(reply.question)
     reply.images.forEach { ShareImage(it) }
     reply.thinkingSummary?.let {
@@ -177,15 +181,16 @@ private fun ReplyContent(reply: ShareReply) {
     }
     ShareMarkdown(reply.answer, reply.sourceCount)
     if (reply.sourceCount > 0) {
-        Text("${reply.sourceCount} 个来源", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(strings.text(R.string.advanced_share_sources, reply.sourceCount), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun ExcerptCard(content: ShareContent.Excerpt) {
+    val strings = interfaceStrings()
     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         Column(Modifier.padding(20.dp)) {
-            Text("摘录于 ${content.date}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.text(R.string.advanced_share_excerpt_on, content.date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(14.dp))
             ShareMarkdown(content.text)
             ShareDisclaimer()
@@ -203,8 +208,9 @@ private fun QuestionBubble(question: String) {
 
 @Composable
 private fun ShareDisclaimer() {
+    val strings = interfaceStrings()
     Spacer(Modifier.height(18.dp))
-    Text("内容由 AI 生成，仅供参考", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f))
+    Text(strings.text(R.string.chat_ai_note), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f))
 }
 
 @Composable
@@ -219,6 +225,7 @@ private fun ShareMarkdown(text: String, citationCount: Int = 0) {
 
 @Composable
 private fun ShareImage(ref: ShareImageRef) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     var bitmap by remember(ref) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failure by remember(ref) { mutableStateOf<String?>(null) }
@@ -239,8 +246,8 @@ private fun ShareImage(ref: ShareImageRef) {
         bitmap = fetched?.second
         thumbnail = fetched?.first?.let(ref::isThumbnail) == true
         failure = when {
-            fetched == null -> "图片不可用"
-            fetched.second == null -> "图片读取失败"
+            fetched == null -> strings.text(R.string.advanced_share_image_unavailable)
+            fetched.second == null -> strings.text(R.string.advanced_share_image_failed)
             else -> null
         }
     }
@@ -251,15 +258,15 @@ private fun ShareImage(ref: ShareImageRef) {
         }
         bitmap != null -> {
             val label = when {
-                thumbnail -> "本机缩略图"
-                ref.gif -> "GIF · 静态首帧"
+                thumbnail -> strings.text(R.string.advanced_share_thumbnail)
+                ref.gif -> strings.text(R.string.advanced_share_gif)
                 else -> null
             }
             if (label != null) Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Image(bitmap!!.asImageBitmap(), contentDescription = ref.name, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = ContentScale.FillWidth)
         }
         else -> Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Text("图片读取中…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(16.dp))
+            Text(strings.text(R.string.advanced_share_loading_image), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(16.dp))
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -267,6 +274,7 @@ private fun ShareImage(ref: ShareImageRef) {
 
 @Composable
 private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(content) { mutableStateOf(false) }
@@ -302,10 +310,10 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                 if (documentIndex + 1 < files.size) {
                     documentIndex += 1
                     saveDocument.launch("$baseName-${documentIndex + 1}.png")
-                } else GravitToast.show("已保存 ${files.size} 张图片")
+                } else GravitToast.show(strings.text(R.string.advanced_share_images_saved, files.size))
             } catch (e: Exception) {
                 completedDocument = null
-                GravitToast.show("保存失败：${e.javaClass.simpleName}")
+                GravitToast.show(strings.text(R.string.advanced_share_save_failed, e.javaClass.simpleName))
             }
         }
     }
@@ -317,7 +325,7 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                 val activeLink = if (shareOnline && ownerId != null && shareText != null) {
                     val cookie = currentShareCookie(ownerId)
                     if (cookie == null) {
-                        GravitToast.show("登录已失效，请重新登录。")
+                        GravitToast.show(strings.text(R.string.advanced_share_auth_expired))
                         return@launch
                     }
                     link?.takeIf { it.expiresAtMs > System.currentTimeMillis() } ?: when (
@@ -329,8 +337,8 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                         is Api.Result.Err -> {
                             GravitToast.show(
                                 if (result.status == 0 || result.status >= 500) {
-                                    "暂未确认生成结果，可到管理分享查看。"
-                                } else shareRequestError(result),
+                                    strings.text(R.string.advanced_share_manage_unconfirmed)
+                                } else shareRequestError(strings, result),
                             )
                             return@launch
                         }
@@ -340,11 +348,11 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                     ShareImageExporter.export(context, content, theme, conversationShareUrl = activeLink?.url)
                 }
                 if (activeLink != null && (ownerId == null || currentShareCookie(ownerId) == null)) {
-                    GravitToast.show("登录已失效，请重新登录。")
+                    GravitToast.show(strings.text(R.string.advanced_share_auth_expired))
                     return@launch
                 }
                 if (activeLink != null && activeLink.expiresAtMs <= System.currentTimeMillis()) {
-                    GravitToast.show("分享链接已到期，请重新分享。")
+                    GravitToast.show(strings.text(R.string.advanced_share_link_expired))
                     return@launch
                 }
                 files = result
@@ -354,7 +362,7 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.e("GravbitShare", "export failed", e)
-                GravitToast.show("生成图片失败：${e.javaClass.simpleName}")
+                GravitToast.show(strings.text(R.string.advanced_share_generate_failed, e.javaClass.simpleName))
             } finally { busy = false }
         }
     }
@@ -363,8 +371,8 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (ownerId != null && shareText != null) {
                 Text(
-                    link?.let { "持链接者可查看这组问答的文字。有效期至 ${shareDate(it.expiresAtMs)}。" }
-                        ?: "点击分享即创建链接。持链接者可查看这组问答的文字。",
+                    link?.let { strings.text(R.string.advanced_share_link_ends, shareDate(it.expiresAtMs)) }
+                        ?: strings.text(R.string.advanced_share_creates_link),
                     modifier = Modifier.padding(bottom = 8.dp),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -374,7 +382,7 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                 Button(
                     modifier = Modifier.weight(1f), enabled = !busy,
                     onClick = { ensureFiles(shareOnline = true) { ShareImageExporter.share(context, it) } },
-                ) { Text(if (busy) "正在生成…" else "分享") }
+                ) { Text(if (busy) strings.text(R.string.advanced_share_creating) else strings.text(R.string.chat_share)) }
                 OutlinedButton(
                     modifier = Modifier.weight(1f), enabled = !busy,
                     onClick = {
@@ -386,9 +394,9 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                                             ShareImageExporter.saveToMediaStore(context, file, "$baseName-${i + 1}.png")
                                         }
                                     }
-                                    GravitToast.show("已保存 ${generated.size} 张图片")
+                                    GravitToast.show(strings.text(R.string.advanced_share_images_saved, generated.size))
                                 } catch (e: Exception) {
-                                    GravitToast.show("保存失败：${e.javaClass.simpleName}")
+                                    GravitToast.show(strings.text(R.string.advanced_share_save_failed, e.javaClass.simpleName))
                                 }
                             } else {
                                 documentIndex = 0
@@ -396,7 +404,7 @@ private fun ShareActions(content: ShareContent, theme: ShareThemeSnapshot) {
                             }
                         }
                     },
-                ) { Text("保存图片") }
+                ) { Text(strings.text(R.string.advanced_share_save_images)) }
             }
             if (ownerId != null && reply != null) {
                 key(ownerId, reply) {

@@ -26,6 +26,7 @@ import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 internal interface LazySelectionText {
     fun hasSameSources(other: LazySelectionText): Boolean
@@ -113,6 +114,39 @@ object BlockSelectState {
     }
 
     internal data class SelectionHit(val blockIndex: Int, val charOffset: Int)
+
+    // Reuse existing rendered leaf geometry. The saved reading pointer contains no reply text.
+    internal data class ViewportTextAnchor(val blockIndex: Int, val charOffset: Int, val lineInsetPx: Int)
+
+    internal fun leadingReadingLine(messageId: Long, viewport: Rect): ViewportTextAnchor? {
+        val leading = fragments[messageId]?.values.orEmpty().asSequence()
+            .filter { it.coordinates.isAttached }
+            .map { it to it.clip(viewport) }
+            .filter { (_, bounds) -> !bounds.isEmpty }
+            .minWithOrNull(compareBy<Pair<Fragment, Rect>> { it.second.top }
+                .thenBy { it.first.key.block }.thenBy { it.first.key.start }) ?: return null
+        val (fragment, clipped) = leading
+        val originY = fragment.origin.y
+        if (!originY.isFinite()) return null
+        val layout = fragment.layout
+        val line = layout?.takeIf { it.lineCount > 0 }?.getLineForVerticalPosition(clipped.top - originY)
+        val charOffset = if (line == null || layout == null) fragment.key.start else
+            minOf(fragment.key.start + layout.getLineStart(line), fragment.end - 1)
+        val lineY = originY + (if (line == null || layout == null) 0f else layout.getLineTop(line))
+        return ViewportTextAnchor(fragment.key.block, charOffset, (lineY - viewport.top).roundToInt())
+    }
+
+    internal fun readingLineY(messageId: Long, anchor: ViewportTextAnchor): Float? {
+        val fragment = fragments[messageId]?.values.orEmpty().firstOrNull { candidate ->
+            candidate.key.block == anchor.blockIndex && candidate.coordinates.isAttached &&
+                anchor.charOffset >= candidate.key.start && anchor.charOffset < candidate.end
+        } ?: return null
+        val originY = fragment.origin.y
+        val layout = fragment.layout
+        val y = if (layout == null) originY else
+            originY + layout.getLineTop(layout.getLineForOffset(anchor.charOffset - fragment.key.start))
+        return y.takeIf { it.isFinite() }
+    }
     internal data class ParagraphRange(val start: Int, val end: Int, val fallbackParagraph: Boolean)
     private data class DragCandidate(
         val fragment: Fragment,

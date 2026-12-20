@@ -105,17 +105,22 @@ object Updater {
         return DeltaInfo(url, psha.lowercase(), psize, tsha.lowercase(), tsize)
     }
 
+    /** This build, not the presence of a key, determines whether hosted updating exists. */
+    internal val hostedUpdatesAvailable: Boolean
+        get() = cn.funthrive.gravbit.BuildConfig.APPLICATION_ID != "cn.funthrive.gravbit.byok"
+
     val canInstall: Boolean
-        get() = downloadState == DownloadState.Ready
+        get() = hostedUpdatesAvailable && downloadState == DownloadState.Ready
 
     private var remoteUrl = ""
     private lateinit var prefs: android.content.SharedPreferences
 
     /** 红点：有新版本未抑制，或已有进行中/可安装的下载。 */
     val showRedDot: Boolean
-        get() = (hasUpdate && remoteVersionCode > suppressedVersionCode) || downloadState != DownloadState.Idle
+        get() = hostedUpdatesAvailable && ((hasUpdate && remoteVersionCode > suppressedVersionCode) || downloadState != DownloadState.Idle)
 
     fun init(context: Context) {
+        if (!hostedUpdatesAvailable) return
         if (this::prefs.isInitialized) return
         prefs = context.getSharedPreferences("gravbit_update", Context.MODE_PRIVATE)
         suppressedVersionCode = prefs.getLong("suppressed_version_code", 0L)
@@ -157,6 +162,7 @@ object Updater {
     }
 
     fun probeForTest(campus: String, publicUrl: String): Pair<String, Long> {
+        if (!hostedUpdatesAvailable) return "" to 0L
         val t0 = System.currentTimeMillis()
         val chosen = resolveSource(campus, publicUrl)
         return chosen to (System.currentTimeMillis() - t0)
@@ -173,7 +179,7 @@ object Updater {
         silent: Boolean,
         onResult: (CheckOutcome) -> Unit = {},
     ) {
-        if (cn.funthrive.gravbit.data.ByokStore.isByok) {
+        if (!hostedUpdatesAvailable || cn.funthrive.gravbit.data.ByokStore.isByok) {
             android.util.Log.d("GravbitUpd", "skip byok (zero request)")
             if (!silent) onResult(CheckOutcome.SKIPPED)
             return
@@ -644,6 +650,7 @@ object Updater {
      * #289：delta 可用时下载 patch（存储门控：patch+产物+64MB 裕量，不足拒绝并提示）。
      */
     fun enqueueDownload(context: Context): Boolean {
+        if (!hostedUpdatesAvailable) return false
         if (!hasUpdate) return false
         if (downloadState == DownloadState.Downloading || downloadState == DownloadState.Ready) return true
         return try {
@@ -710,6 +717,7 @@ object Updater {
 
     /** 隐藏自测：用同一 Request 构造器 enqueue 一个小请求并立即移除，验证 visibility 合法性 */
     fun debugEnqueueVisibility(context: Context): String {
+        if (!hostedUpdatesAvailable) return "Unavailable in standalone BYOK"
         return try {
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val req = buildDownloadRequest(context, Http.BASE + "/healthz", "visibility-selftest.bin")
@@ -725,6 +733,7 @@ object Updater {
 
     /** 广播只唤醒已有的轮询任务，同一任务只校验和合并一次。 */
     fun onDownloadComplete(downloadId: Long) {
+        if (!hostedUpdatesAvailable) return
         if (downloadId > 0L && prefs.getLong("pending_update_id", -1L) == downloadId) {
             downloadFinished.trySend(Unit)
         }
@@ -747,6 +756,7 @@ object Updater {
 
     /** 用户点「安装」：仅在 Ready 时可用；防重复点击。#289：delta 模式安装合并产物。 */
     fun installPending(context: Context): Boolean {
+        if (!hostedUpdatesAvailable) return false
         if (downloadState != DownloadState.Ready || installStarted) return false
         installStarted = true
         val uri: Uri? = if (prefs.getInt("pending_is_delta", 0) == 1) {

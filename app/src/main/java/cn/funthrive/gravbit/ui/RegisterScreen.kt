@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -105,6 +106,7 @@ internal fun registerSteps(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RegisterScreen() {
+    val strings = interfaceStrings()
         val scope = rememberCoroutineScope()
     val auth = Config.auth
     val emailMethod = auth.registerEmail
@@ -183,7 +185,7 @@ fun RegisterScreen() {
             emailCode = ""
             sentEmail = ""
             sentAt = 0L
-            codeMsgEmail = "邮箱已更换，请重新获取验证码"
+            codeMsgEmail = strings.text(R.string.flow_register_email_changed)
             codeErrEmail = false
         }
     }
@@ -201,7 +203,7 @@ fun RegisterScreen() {
             phoneCode = ""
             sentPhone = ""
             sentPhoneAt = 0L
-            codeMsgPhone = "手机号已更换，请重新获取验证码"
+            codeMsgPhone = strings.text(R.string.flow_register_phone_changed)
             codeErrPhone = false
         }
     }
@@ -242,7 +244,7 @@ fun RegisterScreen() {
             codeBusyEmail = false
             when (r) {
                 is Api.Result.Ok -> {
-                    codeMsgEmail = "验证码已发送，请查收邮箱"
+                    codeMsgEmail = strings.text(R.string.flow_register_email_sent)
                     codeErrEmail = false
                     sentEmail = email.trim()
                     sentAt = System.currentTimeMillis()
@@ -250,7 +252,7 @@ fun RegisterScreen() {
                     startCooldown("email", r.data)
                 }
                 is Api.Result.Err -> {
-                    codeMsgEmail = authErrorText(r.code, r.message)
+                    codeMsgEmail = authErrorText(strings, r.code, r.message)
                     codeErrEmail = true
                 }
             }
@@ -269,7 +271,7 @@ fun RegisterScreen() {
             codeBusyPhone = false
             when (r) {
                 is Api.Result.Ok -> {
-                    codeMsgPhone = "验证码已发送，请查收手机短信"
+                    codeMsgPhone = strings.text(R.string.flow_register_sms_sent)
                     codeErrPhone = false
                     sentPhone = phone.trim()
                     sentPhoneAt = System.currentTimeMillis()
@@ -277,7 +279,7 @@ fun RegisterScreen() {
                     startCooldown("phone", r.data)
                 }
                 is Api.Result.Err -> {
-                    codeMsgPhone = authErrorText(r.code, r.message)
+                    codeMsgPhone = authErrorText(strings, r.code, r.message)
                     codeErrPhone = true
                 }
             }
@@ -305,7 +307,7 @@ fun RegisterScreen() {
 
     fun submit() {
         if (!canSubmit) return
-        if (!legalAccepted) { error = "请先阅读并同意三份法律文件"; return }
+        if (!legalAccepted) { error = strings.text(R.string.ui_subscribe_legal); return }
         busy = true
         error = null
         scope.launch {
@@ -327,7 +329,7 @@ fun RegisterScreen() {
                     LegalConsent.accept(legalContext)
                     Session.onLoginSuccess()
                 }
-                is Api.Result.Err -> error = authErrorText(r.code, r.message)
+                is Api.Result.Err -> error = authErrorText(strings, r.code, r.message)
             }
         }
     }
@@ -345,12 +347,12 @@ fun RegisterScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("注册新账号") },
+                title = { Text(strings.text(R.string.ui_register)) },
                 navigationIcon = {
                     IconButton(onClick = {
                         if (step > 0) step -= 1 else Session.navigateBack(Screen.Login)
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.text(R.string.flow_back))
                     }
                 },
             )
@@ -367,7 +369,7 @@ fun RegisterScreen() {
         ) {
             if (!emailOn && !phoneOn && !qqOn) {
                 Text(
-                    "当前注册方式暂不可用，请稍后再试",
+                    strings.text(R.string.flow_register_unavailable),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 16.dp),
@@ -383,9 +385,9 @@ fun RegisterScreen() {
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        Text("QQ 授权", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.text(R.string.flow_qq_authorization), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "当前注册需要先完成 QQ 授权",
+                            strings.text(R.string.flow_qq_authorization_required),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp),
@@ -393,7 +395,7 @@ fun RegisterScreen() {
                         Button(
                             onClick = { showQq = true },
                             modifier = Modifier.fillMaxWidth().padding(top = 14.dp).height(44.dp),
-                        ) { Text("去 QQ 授权") }
+                        ) { Text(strings.text(R.string.flow_qq_authorize_now)) }
                     }
                 }
             } else {
@@ -417,7 +419,7 @@ fun RegisterScreen() {
                         TextButton(onClick = {
                             steps.indexOf(RegStep.Phone).takeIf { it >= 0 && phone.isNotBlank() }?.let { goto(it) }
                                 ?: steps.indexOf(RegStep.Email).takeIf { it >= 0 }?.let { goto(it) }
-                        }) { Text("修改") }
+                        }) { Text(strings.text(R.string.ui_edit)) }
                     }
                 }
 
@@ -426,8 +428,8 @@ fun RegisterScreen() {
                         OutlinedTextField(
                             value = invite,
                             onValueChange = { invite = it; error = null },
-                            label = { Text("邀请码") },
-                            supportingText = { Text("必填") },
+                            label = { Text(strings.text(R.string.flow_invite_code)) },
+                            supportingText = { Text(strings.text(R.string.flow_required)) },
                             singleLine = true,
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -442,13 +444,13 @@ fun RegisterScreen() {
                                 error = null
                                 codeMsgPhone = null
                             },
-                            label = { Text("手机号") },
-                            placeholder = { Text("11 位大陆手机号") },
+                            label = { Text(strings.text(R.string.ui_phone)) },
+                            placeholder = { Text(strings.text(R.string.ui_china_mobile)) },
                             singleLine = true,
                             enabled = !busy,
                             isError = phone.isNotBlank() && !authPhoneValid(phone),
                             supportingText = {
-                                if (phone.isNotBlank() && !authPhoneValid(phone)) Text("请输入 11 位大陆手机号")
+                                if (phone.isNotBlank() && !authPhoneValid(phone)) Text(strings.text(R.string.ui_china_mobile_required))
                             },
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Phone,
@@ -465,7 +467,7 @@ fun RegisterScreen() {
                             OutlinedTextField(
                                 value = phoneCode,
                                 onValueChange = { phoneCode = it.filter { c -> c.isDigit() }.take(6); error = null },
-                                label = { Text("短信验证码") },
+                                label = { Text(strings.text(R.string.flow_sms_code)) },
                                 singleLine = true,
                                 enabled = !busy,
                                 keyboardOptions = KeyboardOptions(
@@ -482,7 +484,7 @@ fun RegisterScreen() {
                                 if (codeBusyPhone) {
                                     BusyMark(modifier = Modifier.size(18.dp))
                                 } else {
-                                    Text(if (phoneCooldown > 0) "${phoneCooldown}s" else "获取验证码")
+                                    Text(if (phoneCooldown > 0) "${phoneCooldown}s" else strings.text(R.string.flow_request_code))
                                 }
                             }
                         }
@@ -504,12 +506,12 @@ fun RegisterScreen() {
                                 error = null
                                 codeMsgEmail = null
                             },
-                            label = { Text("邮箱") },
+                            label = { Text(strings.text(R.string.flow_email)) },
                             singleLine = true,
                             enabled = !busy,
                             isError = email.isNotBlank() && !authEmailValid(email),
                             supportingText = {
-                                if (email.isNotBlank() && !authEmailValid(email)) Text("请输入有效邮箱")
+                                if (email.isNotBlank() && !authEmailValid(email)) Text(strings.text(R.string.ui_email_required))
                             },
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
@@ -526,7 +528,7 @@ fun RegisterScreen() {
                             OutlinedTextField(
                                 value = emailCode,
                                 onValueChange = { emailCode = it.filter { c -> c.isDigit() }.take(6); error = null },
-                                label = { Text("邮箱验证码") },
+                                label = { Text(strings.text(R.string.flow_email_code)) },
                                 singleLine = true,
                                 enabled = !busy,
                                 keyboardOptions = KeyboardOptions(
@@ -543,7 +545,7 @@ fun RegisterScreen() {
                                 if (codeBusyEmail) {
                                     BusyMark(modifier = Modifier.size(18.dp))
                                 } else {
-                                    Text(if (emailCooldown > 0) "${emailCooldown}s" else "获取验证码")
+                                    Text(if (emailCooldown > 0) "${emailCooldown}s" else strings.text(R.string.flow_request_code))
                                 }
                             }
                         }
@@ -560,7 +562,7 @@ fun RegisterScreen() {
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it; error = null },
-                            label = { Text("设置密码 至少 8 位") },
+                            label = { Text(strings.text(R.string.flow_new_password_minimum)) },
                             singleLine = true,
                             enabled = !busy,
                             visualTransformation = PasswordVisualTransformation(),
@@ -592,8 +594,8 @@ fun RegisterScreen() {
                 ) {
                     when {
                         busy -> BusyMark(modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                        curStep == RegStep.Password -> Text("注册并登录")
-                        else -> Text("下一步")
+                        curStep == RegStep.Password -> Text(strings.text(R.string.flow_register_then_signin))
+                        else -> Text(strings.text(R.string.ui_next))
                     }
                 }
 
@@ -604,11 +606,11 @@ fun RegisterScreen() {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                if (qqRequired) "QQ 授权（必填）" else "QQ 授权（可选）",
+                                if (qqRequired) strings.text(R.string.flow_qq_required) else strings.text(R.string.flow_qq_optional),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                if (qqTicket.isNotBlank()) "已授权" else "授权后可用 QQ 身份注册",
+                                if (qqTicket.isNotBlank()) strings.text(R.string.flow_qq_authorized) else strings.text(R.string.flow_qq_signup),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (qqTicket.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -616,7 +618,7 @@ fun RegisterScreen() {
                         if (qqTicket.isBlank()) {
                             OutlinedButton(onClick = { showQq = true }) { Text("去授权") }
                         } else {
-                            TextButton(onClick = { showQq = true }) { Text("重新授权") }
+                            TextButton(onClick = { showQq = true }) { Text(strings.text(R.string.flow_qq_reauthorize)) }
                         }
                     }
                 }

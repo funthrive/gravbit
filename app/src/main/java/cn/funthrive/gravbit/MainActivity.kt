@@ -13,6 +13,7 @@ import cn.funthrive.gravbit.data.CookieStore
 import cn.funthrive.gravbit.data.SettingsStore
 import cn.funthrive.gravbit.ui.AppRoot
 import cn.funthrive.gravbit.ui.Session
+import cn.funthrive.gravbit.ui.ProvideInterfaceLanguage
 import cn.funthrive.gravbit.ui.theme.GravbitTheme
 import java.io.File
 
@@ -24,6 +25,12 @@ class MainActivity : ComponentActivity() {
         ByokStore.init(this)
         AppChat.init(filesDir)
         SettingsStore.init(this)
+        val languagePrefs = getSharedPreferences("interface_preferences_device", MODE_PRIVATE)
+        if (!languagePrefs.contains("language")) {
+            getSharedPreferences("gravbit_byok_ui_v1", MODE_PRIVATE).getString("language", null)?.let {
+                languagePrefs.edit().putString("language", it).apply()
+            }
+        }
         ComposerStore.init(this)
         Session.init(CookieStore(File(filesDir, "cookies.dat")), this)
         if (savedInstanceState == null) IncomingShares.receive(this, intent)
@@ -36,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 "light" -> false
                 else -> isSystemInDarkTheme()
             }
-            GravbitTheme(darkTheme = darkTheme) { AppRoot() }
+            GravbitTheme(darkTheme = darkTheme) { ProvideInterfaceLanguage { AppRoot() } }
         }
     }
 

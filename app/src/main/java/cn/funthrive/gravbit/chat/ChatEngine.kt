@@ -377,7 +377,7 @@ object ChatEngine {
         if (!recorded) {
             assistant.pendingRequestId = null
             assistant.status = MsgStatus.FAILED
-            cb.onError(0, "LOCAL_SAVE", "会话保存失败，请重试", null)
+            cb.onError(0, "LOCAL_SAVE", "Could not save this turn locally; your draft was kept. / 无法保存本轮对话，草稿仍在。", null)
             return@withContext false
         }
 
@@ -515,11 +515,21 @@ object ChatEngine {
                 return@withContext false
             }
             coroutineContext.ensureActive()
+            val providerKey = ByokStore.activeRequestKey { byok && coroutineContext.isActive }.orEmpty()
+            coroutineContext.ensureActive()
+            if (preview == null && providerKey.isBlank()) {
+                assistant.pendingRequestId = null
+                assistant.status = MsgStatus.FAILED
+                cb.onUpdate()
+                cb.onError(401, "BYOK_NO_KEY", "Save a DeepSeek API key before sending.", null)
+                return@withContext false
+            }
             val built = buildBody(session, userMsg.id, question, model, thinking, search, isFirstRound, byok, images, prefix)
             val body = built.json
             val url = if (byok) ByokStore.chatPath() else Http.BASE + "/anthropic/v1/messages"
             val c = preview?.openConnection()
                 ?: java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            if (byok && preview == null) cn.funthrive.gravbit.net.ByokTransport.pin(c)
             conn = c
             c.connectTimeout = 10_000
             // #137 F3：60s 无字节即判上游停滞，不再等 10 分钟；已收内容按 INCOMPLETE 收尾。
@@ -534,7 +544,7 @@ object ChatEngine {
             android.util.Log.d("GravbitReq", "files beta header=" + built.hasFileBlocks)
             if (byok) {
                 // BYOK 直连官方：本地 Key、零 gate 痕迹（不发 Cookie/统计头）
-                c.setRequestProperty("x-api-key", ByokStore.key())
+                c.setRequestProperty("x-api-key", providerKey)
             } else {
                 c.setRequestProperty("x-api-key", Http.PLACEHOLDER_KEY)
                 c.setRequestProperty("X-Jingliao-Session", session.id)
@@ -558,9 +568,9 @@ object ChatEngine {
 
             val status = c.responseCode
             coroutineContext.ensureActive()
-            if (status == 409) {
+            if (status == 409 && !byok) {
                 val msg = c.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
-                android.util.Log.d("GravbitSync", "chat 409 conflict body=${msg.take(200)}")
+                android.util.Log.d("GravbitSync", "chat conflict status=409")
                 val err = runCatching { org.json.JSONObject(msg) }.getOrNull()
                 val duplicate = err?.optBoolean("duplicate", false) == true
                 val serverVer = err?.optLong("server_version", -1L) ?: -1L
@@ -629,8 +639,11 @@ object ChatEngine {
             }
             if (status != 200) {
                 val errBytes = c.errorStream?.use { it.readBytes() } ?: ByteArray(0)
-                val (code, msg) = Http.errorBody(Http.Resp(status, errBytes, c.contentType))
-                val notice = parseErrorNotice(errBytes)
+                val (code, msg) = if (byok) {
+                    val safe = cn.funthrive.gravbit.data.byokProviderFailure(status)
+                    safe.code to safe.message
+                } else Http.errorBody(Http.Resp(status, errBytes, c.contentType))
+                val notice = if (byok) null else parseErrorNotice(errBytes)
                 assistant.pendingRequestId = null
                 assistant.status = MsgStatus.FAILED
                 assistant.fragments.add(Fragment.TemplateResponse(msg.ifBlank { "请求失败，状态码 $status" }))
@@ -681,8 +694,9 @@ object ChatEngine {
                             // 错误帧：无名 data 只含 error 对象；notice 可随 error 下发
                             if (obj?.has("error") == true && obj.optJSONObject("error") != null) {
                                 val errObj = obj.optJSONObject("error")
-                                val msg = errObj?.optString("message", "生成失败") ?: "生成失败"
-                                val notice = errorNoticeOf(errObj)
+                                val msg = if (byok) cn.funthrive.gravbit.data.byokProviderFailure(500).message
+                                  else errObj?.optString("message", "生成失败") ?: "生成失败"
+                                val notice = if (byok) null else errorNoticeOf(errObj)
                                 stopFrames()
                                 assistant.pendingRequestId = null
                                 val interrupted = errObj?.optString("type") == "upstream_error"
@@ -887,7 +901,8 @@ object ChatEngine {
                     if (!timedOut || !hasBody) {
                         addFragment(
                             Fragment.TemplateResponse(
-                                if (timedOut) "连接超时，请重试" else "网络错误：${e.message ?: e.javaClass.simpleName}"
+                                if (byok) cn.funthrive.gravbit.data.byokProviderFailure(if (timedOut) 504 else 0).message
+                                else if (timedOut) "连接超时，请重试" else "网络错误：${e.message ?: e.javaClass.simpleName}"
                             )
                         )
                     }
@@ -905,7 +920,7 @@ object ChatEngine {
                 if (timedOut) "TIMEOUT" else "NETWORK",
                 if (timedOut) {
                     if (hasText) "连接超时，已保留已收内容" else "连接超时，请重试"
-                } else e.message ?: "网络错误",
+                } else if (byok) cn.funthrive.gravbit.data.byokProviderFailure(0).message else e.message ?: "网络错误",
                 null,
             )
             return@withContext false

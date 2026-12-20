@@ -67,11 +67,15 @@ fun EmbeddedCameraPanel(
     onClose: () -> Unit,
     onCaptured: (Uri) -> Unit,
     onError: (String) -> Unit,
+    initialFrontCamera: Boolean = false,
+    switchLensEnabled: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
+    var lensFacing by remember(initialFrontCamera) {
+        mutableStateOf(if (initialFrontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
+    }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -232,7 +236,7 @@ fun EmbeddedCameraPanel(
                 }
                 Text("拍照", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                IconButton(
+                if (switchLensEnabled) IconButton(
                     onClick = {
                         lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                             CameraSelector.LENS_FACING_FRONT

@@ -17,5 +17,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Gravbit"
+rootProject.name = "Gravbit BYOK"
 include(":app")

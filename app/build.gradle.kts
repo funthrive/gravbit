@@ -12,8 +12,8 @@ android {
         applicationId = "cn.funthrive.gravbit.byok"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.2.16-byok"
+        versionCode = 20
+        versionName = "1.3.0-byok"
     }
 
     buildTypes {

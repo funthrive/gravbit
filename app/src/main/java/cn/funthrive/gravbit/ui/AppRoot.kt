@@ -25,7 +25,7 @@ import cn.funthrive.gravbit.net.Meta
 import cn.funthrive.gravbit.net.Notices
 import cn.funthrive.gravbit.net.Presence
 import cn.funthrive.gravbit.net.Sync
-import cn.funthrive.gravbit.net.Updater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,19 +132,51 @@ object Session {
     }
 
     /** BYOK 进入聊天（契约 §5.3：mode=byok 全程零 gate 请求，含 config/meta/sync） */
-    fun enterByokMode() = launchAuthTransition { openByok() }
+    var byokOpening by mutableStateOf(false)
+        private set
+    var byokOpenFailed by mutableStateOf(false)
+        private set
+
+    fun enterByokMode() {
+        if (byokOpening) return
+        launchAuthTransition { openByok() }
+    }
 
     private suspend fun openByok() {
         stopAccountSync()
         me = null
         BalanceCaps.clearForByok()
-        if (switchChatScope("byok")) resetTo(Screen.Home)
+        byokOpening = true
+        byokOpenFailed = false
+        try {
+            if (switchChatScope("byok")) {
+                resetTo(Screen.Home)
+            } else {
+                byokOpenFailed = true
+                resetTo(Screen.ByokSetup)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: java.io.IOException) {
+            byokOpenFailed = true
+            resetTo(Screen.ByokSetup)
+        } catch (_: IllegalStateException) {
+            byokOpenFailed = true
+            resetTo(Screen.ByokSetup)
+        } finally {
+            byokOpening = false
+        }
     }
 
     fun exitByokMode() = launchAuthTransition {
         resetTo(Screen.Loading)
-        withContext(Dispatchers.IO) { ByokStore.exit() }
-        AppChat.clearAccount("byok")
+        // Stop while still in BYOK mode; do not delete the account-scoped local store.
+        AppChat.stop()
+        if (!withContext(Dispatchers.IO) { ByokStore.exit() }) {
+            GravitToast.show("Could not remove the saved key. Try again. / 无法移除已保存的 Key，请重试。")
+            resetTo(Screen.Home)
+            return@launchAuthTransition
+        }
         me = null
         resetTo(Screen.ByokSetup)
     }
@@ -391,16 +423,10 @@ fun AppRoot() {
         ) { scr ->
             when (scr) {
                 Screen.Loading -> LoadingScreen()
-                Screen.Login -> ByokSetupScreen()
-                Screen.Register -> ByokSetupScreen()
-
-            Screen.ForgotReset -> ByokSetupScreen()
+                Screen.Login, Screen.Register, Screen.ForgotReset, Screen.ByokSetup -> ByokSetupScreen()
                 Screen.Home -> ChatScreen(shareMessageSelection)
-                Screen.Account -> SettingsScreen()
-                Screen.Membership -> SettingsScreen()
-                Screen.UsageStats -> UsageStatsScreen()
+                Screen.Account, Screen.Membership, Screen.UsageStats, Screen.Settings -> SettingsScreen()
                 Screen.Privacy -> PrivacyScreen()
-                Screen.Settings -> SettingsScreen()
                 Screen.Search -> SearchScreen()
                 Screen.DataControls -> DataControlsScreen()
                 Screen.ImportTutorial -> ImportTutorialScreen()
@@ -408,22 +434,9 @@ fun AppRoot() {
                     ShareRequest.closeFull(scr.requestId)
                     Session.navigateBack(Screen.Home)
                 }
-                Screen.ByokSetup -> ByokSetupScreen()
             }
         }
-        // 全局更新对话框：启动/回前台/红点均可触发，不依赖账户页
-        UpdaterDialogHost()
-        // R14：全局 Toast（子页如数据控制/导入教程也需要可见）
         GravitToastHost()
-        // R24（令 #024-A）：公告/更新说明一次性弹窗（队列一条一弹）
-        NoticeDialogHost()
-        // #107 更新弹窗属于“选择器/弹窗”层
-        BackLayer("updater", 40) {
-            if (UpdaterPrompt.visible) {
-                UpdaterPrompt.hide()
-                true
-            } else false
-        }
         // #107 单一根 BackHandler：键盘 → BackStack 浮层 → 页面 → 桌面（moveTaskToBack，不 finish）
         val backCtx = androidx.compose.ui.platform.LocalContext.current
         val backView = androidx.compose.ui.platform.LocalView.current

@@ -31,6 +31,7 @@ object HistoryArchive {
         val skipped: Int,
         /** R22：本次导入变更的会话 id（供 platform 模式 push-chunk） */
         val changedIds: List<String> = emptyList(),
+        val writeFailures: Int = 0,
     ) {
         @Suppress("unused")
         val imported: Int get() = addedSessions
@@ -242,6 +243,7 @@ object HistoryArchive {
         var added = 0
         var mergedMsgs = 0
         var skipped = 0
+        var writeFailures = 0
         var manifestOk = false
         val changedIds = ArrayList<String>()
         var processed = 0
@@ -263,14 +265,16 @@ object HistoryArchive {
                             // R14：按时间整合（merge 非覆盖）——本地既有内容保留，同会话按消息时间合并去重
                             val local = store.load(ses.id)
                             if (local == null) {
-                                store.save(ses)
-                                added += 1
-                                changedIds.add(ses.id)
+                                if (store.save(ses)) {
+                                    added += 1
+                                    changedIds.add(ses.id)
+                                } else writeFailures += 1
                             } else {
                                 val (m, addCnt) = mergeSession(local, ses)
-                                store.save(m)
-                                mergedMsgs += addCnt
-                                if (addCnt > 0) changedIds.add(ses.id)
+                                if (store.save(m)) {
+                                    mergedMsgs += addCnt
+                                    if (addCnt > 0) changedIds.add(ses.id)
+                                } else writeFailures += 1
                             }
                         } else skipped += 1
                     }
@@ -285,7 +289,88 @@ object HistoryArchive {
             }
         }
         if (!manifestOk) throw IllegalArgumentException("manifest missing")
-        return ImportResult(added, mergedMsgs, skipped, changedIds)
+        return ImportResult(added, mergedMsgs, skipped, changedIds, writeFailures)
+    }
+
+    internal class LocalZipLimitException : IllegalArgumentException("ZIP import exceeds local limits")
+
+    // BYOK: validate and stage the complete local input before touching existing sessions.
+    // This is not a transaction: a storage failure after commit starts may leave earlier successes.
+    internal fun importValidatedLocalZip(
+        input: InputStream,
+        store: SessionStore,
+        checkActive: () -> Unit = {},
+        onProgress: (Int) -> Unit = {},
+    ): ImportResult {
+        val pending = ArrayList<ChatSession>()
+        var skipped = 0
+        var manifestSeen = false
+        var archiveBytes = 0L
+        var jsonBytes = 0L
+        val buf = ByteArray(16 * 1024)
+        var entries = 0
+        ZipInputStream(BufferedInputStream(input)).use { z ->
+            var e = z.nextEntry
+            while (e != null) {
+                checkActive()
+                if (++entries > 20_000) throw LocalZipLimitException()
+                val name = e.name
+                val manifest = name == "manifest.json"
+                val session = name.startsWith("chat_sessions/") && name.endsWith(".json") &&
+                    !name.contains("_files/")
+                if (manifest && manifestSeen) throw IllegalArgumentException("duplicate manifest")
+                val payload = if (manifest || session) java.io.ByteArrayOutputStream() else null
+                while (true) {
+                    checkActive()
+                    val count = z.read(buf)
+                    if (count < 0) break
+                    archiveBytes += count
+                    if (archiveBytes > 512L * 1024 * 1024) throw LocalZipLimitException()
+                    if (payload != null) {
+                        jsonBytes += count
+                        if ((manifest && payload.size() + count > 128 * 1024) ||
+                            (session && payload.size() + count > 12 * 1024 * 1024) ||
+                            jsonBytes > 48L * 1024 * 1024) {
+                            throw LocalZipLimitException()
+                        }
+                        payload.write(buf, 0, count)
+                    }
+                }
+                if (manifest) {
+                    val value = JSONObject(checkNotNull(payload).toString("UTF-8")).opt("export_format_version")
+                    if (value !is Number || value.toDouble() != 3.0) throw IllegalArgumentException("unsupported export format")
+                    manifestSeen = true
+                } else if (session) {
+                    val parsed = Archive.fromJson(checkNotNull(payload).toString("UTF-8"))
+                    if (parsed == null || parsed.id.isBlank()) skipped += 1 else pending.add(parsed)
+                }
+                z.closeEntry()
+                onProgress(entries)
+                checkActive()
+                e = z.nextEntry
+            }
+        }
+        if (!manifestSeen) throw IllegalArgumentException("manifest missing")
+        if (pending.isEmpty()) throw IllegalArgumentException("no valid conversations")
+        checkActive()
+        var added = 0
+        var merged = 0
+        var failed = 0
+        val changed = LinkedHashSet<String>()
+        for (s in pending) {
+            checkActive()
+            val existing = store.load(s.id)
+            val (next, count) = if (existing == null) (s to s.messages.size) else mergeSession(existing, s)
+            if (existing != null && count == 0) continue
+            checkActive()
+            if (!store.save(next)) {
+                failed += 1
+                continue
+            }
+            if (existing == null) added += 1 else merged += count
+            changed.add(s.id)
+        }
+        return ImportResult(added, merged, skipped, changed.toList(), failed)
     }
 
     private fun sha1(s: String): String = try {

@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ fun DeleteAccountConfirmDialog(
     onError: (String) -> Unit,
     onDeleted: () -> Unit,
 ) {
+    val strings = interfaceStrings()
     val scope = rememberCoroutineScope()
     var quote by remember { mutableStateOf<Api.DeleteQuote?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -55,10 +57,10 @@ fun DeleteAccountConfirmDialog(
 
     val blockerText: (String) -> String = { code ->
         when (code) {
-            "ALIPAY_UNAVAILABLE" -> "支付通道暂不可用，退款暂时无法发起"
-            "REFUND_UNSUPPORTED" -> "正式余额包含无法原路退回的款项"
-            "REQUEST_IN_PROGRESS" -> "账户有正在处理的请求"
-            else -> "账户余额状态异常"
+            "ALIPAY_UNAVAILABLE" -> strings.text(R.string.advanced_delete_payment_unavailable)
+            "REFUND_UNSUPPORTED" -> strings.text(R.string.advanced_delete_refund_unsupported)
+            "REQUEST_IN_PROGRESS" -> strings.text(R.string.advanced_delete_in_progress)
+            else -> strings.text(R.string.advanced_delete_balance_status)
         }
     }
 
@@ -75,7 +77,7 @@ fun DeleteAccountConfirmDialog(
                     onDismiss()
                     Session.handleAuthExpired()
                 } else {
-                    loadErr = "无法获取注销报价，请稍后重试"
+                    loadErr = strings.text(R.string.advanced_delete_quote_failed)
                 }
         }
     }
@@ -85,14 +87,14 @@ fun DeleteAccountConfirmDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("注销账户") },
+        title = { Text(strings.text(R.string.surface_delete_account)) },
         text = {
             Column {
-                Text("将删除你的账户与全部数据。赠送余额和剩余 Flash Token 会清零，充值余额按原支付渠道退回。同一手机号重新注册不会再次获得注册赠送。")
+                Text(strings.text(R.string.advanced_delete_entire_account))
                 Spacer(Modifier.height(10.dp))
                 when {
                     loading -> Text(
-                        "正在核算退款…",
+                        strings.text(R.string.advanced_delete_refund_calculating),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -103,7 +105,7 @@ fun DeleteAccountConfirmDialog(
                     )
                     blocked -> {
                         Text(
-                            "暂不能注销：",
+                            strings.text(R.string.advanced_delete_blocked),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -115,30 +117,30 @@ fun DeleteAccountConfirmDialog(
                             )
                         }
                         if (q?.blockers.isNullOrEmpty()) {
-                            Text("账户余额状态异常，请重新查询。", color = MaterialTheme.colorScheme.error)
+                            Text(strings.text(R.string.advanced_delete_balance_refresh), color = MaterialTheme.colorScheme.error)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "如持续无法注销，请联系管理员处理。",
+                            strings.text(R.string.advanced_delete_contact),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     q != null -> {
-                        QuoteRow("赠送余额（清零）", q.giftClearDisplay)
+                        QuoteRow(strings.text(R.string.advanced_delete_promotional), q.giftClearDisplay)
                         if (q.tempClearFlashTokens > 0) {
-                            QuoteRow("Flash Token（清零）", String.format(java.util.Locale.US, "%,d", q.tempClearFlashTokens))
+                            QuoteRow(strings.text(R.string.advanced_delete_flash), String.format(java.util.Locale.US, "%,d", q.tempClearFlashTokens))
                         }
-                        QuoteRow("充值余额（原路退款）", q.rechargeRefundDisplay)
+                        QuoteRow(strings.text(R.string.advanced_delete_paid_refund), q.rechargeRefundDisplay)
                         if (q.membershipRefundMicro > 0 || q.membershipTempDeductMicro > 0) {
-                            QuoteRow("会员退款", q.membershipRefundDisplay)
+                            QuoteRow(strings.text(R.string.advanced_delete_membership_refund), q.membershipRefundDisplay)
                             if (q.membershipTempDeductMicro > 0) {
-                                QuoteRow("Flash Token 发放对应的退款扣减", q.membershipTempDeductDisplay)
+                                QuoteRow(strings.text(R.string.advanced_delete_flash_deduct), q.membershipTempDeductDisplay)
                             }
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "合计退款 ¥" + q.totalRefundDisplay,
+                            strings.text(R.string.advanced_delete_total_refund, q.totalRefundDisplay),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -148,8 +150,8 @@ fun DeleteAccountConfirmDialog(
         confirmButton = {
             when {
                 loading -> TextButton(onClick = {}, enabled = false) { Text("核算中…") }
-                loadErr != null -> TextButton(onClick = { reloadTick += 1 }) { Text("重试") }
-                blocked -> TextButton(onClick = onDismiss) { Text("知道了") }
+                loadErr != null -> TextButton(onClick = { reloadTick += 1 }) { Text(strings.text(R.string.flow_update_retry)) }
+                blocked -> TextButton(onClick = onDismiss) { Text(strings.text(R.string.chat_got_it)) }
                 else -> TextButton(
                     enabled = q != null && q.ok && q.blockers.isEmpty() && !busy,
                     onClick = {
@@ -171,15 +173,15 @@ fun DeleteAccountConfirmDialog(
                                             when (r.code) {
                                                 "DELETE_IN_PROGRESS", "ACCOUNT_DELETION_PENDING",
                                                 "REQUEST_IN_PROGRESS" ->
-                                                    "注销正在处理或上次未完成，请勿重复提交；可点「重新查询注销状态」"
-                                                "RATE_LIMITED" -> "注销操作过于频繁，请稍后再试"
+                                                    strings.text(R.string.advanced_delete_already_processing)
+                                                "RATE_LIMITED" -> strings.text(R.string.advanced_delete_rate)
                                                 "REFUND_UNSUPPORTED" ->
-                                                    "正式余额包含无法原路退回的款项，请联系管理员处理"
+                                                    strings.text(R.string.advanced_delete_unsupported_contact)
                                                 "ALIPAY_UNAVAILABLE" -> "支付通道暂不可用，请稍后重试"
                                                 "CANNOT_DELETE_SELF", "LAST_ADMIN" ->
-                                                    r.message.ifBlank { "该账号不能注销，请先转移管理权" }
-                                                "BALANCE_NONZERO" -> "服务端仍要求先清零，请联系管理员处理"
-                                                else -> "注销未完成：" + r.message.ifBlank { "请稍后重试" }
+                                                    r.message.ifBlank { strings.text(R.string.advanced_delete_transfer_admin) }
+                                                "BALANCE_NONZERO" -> strings.text(R.string.advanced_delete_account_support)
+                                                else -> strings.text(R.string.advanced_delete_failed, r.message.ifBlank { strings.text(R.string.advanced_delete_try_later) })
                                             },
                                         )
                                         onDismiss()
@@ -191,9 +193,9 @@ fun DeleteAccountConfirmDialog(
                 ) {
                     Text(
                         if (q != null && q.totalRefundMicro > 0) {
-                            "确认注销并退款 ¥" + q.totalRefundDisplay
+                            strings.text(R.string.advanced_delete_confirm_refund, q.totalRefundDisplay)
                         } else {
-                            "确认注销"
+                            strings.text(R.string.advanced_delete_confirm)
                         },
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -201,7 +203,7 @@ fun DeleteAccountConfirmDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = { if (!busy) onDismiss() }) { Text("取消") }
+            TextButton(onClick = { if (!busy) onDismiss() }) { Text(strings.text(R.string.ui_cancel)) }
         },
     )
 }

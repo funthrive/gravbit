@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ForgotResetScreen() {
+    val strings = interfaceStrings()
     val scope = rememberCoroutineScope()
 
     var usePhone by rememberSaveable { mutableStateOf(false) }
@@ -85,7 +87,7 @@ fun ForgotResetScreen() {
             codeBusy = false
             when (r) {
                 is Api.Result.Ok -> {
-                    codeMsg = "若账号存在，重置码已发送。10 分钟内有效。"
+                    codeMsg = strings.text(R.string.flow_reset_conditional_message)
                     scope.launch {
                         for (i in r.data downTo 1) {
                             cooldown = i
@@ -95,7 +97,7 @@ fun ForgotResetScreen() {
                     }
                 }
                 is Api.Result.Err ->
-                    codeMsg = r.message.ifBlank { "发送失败，请稍后重试" }
+                    codeMsg = r.message.ifBlank { strings.text(R.string.flow_reset_send_failed) }
             }
         }
     }
@@ -103,10 +105,10 @@ fun ForgotResetScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("找回密码") },
+                title = { Text(strings.text(R.string.flow_find_password)) },
                 navigationIcon = {
                     IconButton(onClick = { Session.navigateBack(Screen.Login) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.text(R.string.flow_back))
                     }
                 },
             )
@@ -136,7 +138,7 @@ fun ForgotResetScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = !usePhone, onClick = null)
-                    Text("邮箱", style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.text(R.string.flow_email), style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(
                     modifier = Modifier
@@ -147,7 +149,7 @@ fun ForgotResetScreen() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = usePhone, onClick = null)
-                    Text("手机号", style = MaterialTheme.typography.bodyMedium)
+                    Text(strings.text(R.string.ui_phone), style = MaterialTheme.typography.bodyMedium)
                 }
             }
 
@@ -160,13 +162,13 @@ fun ForgotResetScreen() {
                 OutlinedTextField(
                     value = identifier,
                     onValueChange = { identifier = it; error = null; codeMsg = null },
-                    label = { Text(if (usePhone) "手机号" else "邮箱") },
+                    label = { Text(if (usePhone) strings.text(R.string.ui_phone) else strings.text(R.string.flow_email)) },
                     singleLine = true,
                     enabled = !busy,
                     isError = identifier.isNotBlank() && !idValid,
                     supportingText = {
                         if (identifier.isNotBlank() && !idValid) {
-                            Text(if (usePhone) "请输入 11 位大陆手机号" else "请输入有效邮箱")
+                            Text(if (usePhone) strings.text(R.string.ui_china_mobile_required) else strings.text(R.string.ui_email_required))
                         }
                     },
                     keyboardOptions = KeyboardOptions(
@@ -185,7 +187,7 @@ fun ForgotResetScreen() {
                     if (codeBusy) {
                         BusyMark(modifier = Modifier.size(18.dp))
                     } else {
-                        Text(if (cooldown > 0) "${cooldown}s" else "发送重置码")
+                        Text(if (cooldown > 0) "${cooldown}s" else strings.text(R.string.flow_reset_send_code))
                     }
                 }
             }
@@ -203,7 +205,7 @@ fun ForgotResetScreen() {
             OutlinedTextField(
                 value = code,
                 onValueChange = { code = it.filter { c -> c.isDigit() }.take(6); error = null },
-                label = { Text(if (usePhone) "短信重置码 6 位数字" else "重置码 邮件中的 6 位数字") },
+                label = { Text(if (usePhone) strings.text(R.string.flow_reset_sms_digits) else strings.text(R.string.flow_reset_email_digits)) },
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(
@@ -217,7 +219,7 @@ fun ForgotResetScreen() {
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; error = null },
-                label = { Text("新密码 至少 8 位") },
+                label = { Text(strings.text(R.string.flow_reset_new_password)) },
                 singleLine = true,
                 enabled = !busy,
                 visualTransformation = PasswordVisualTransformation(),
@@ -252,10 +254,10 @@ fun ForgotResetScreen() {
                         busy = false
                         when (r) {
                             is Api.Result.Ok -> {
-                                Session.loginNotice = "密码已重置，请用新密码登录"
+                                Session.loginNotice = strings.text(R.string.flow_reset_complete)
                                 Session.resetTo(Screen.Login)
                             }
-                            is Api.Result.Err -> error = r.message.ifBlank { "重置失败，请检查验证码" }
+                            is Api.Result.Err -> error = r.message.ifBlank { strings.text(R.string.flow_reset_failed) }
                         }
                     }
                 },
@@ -268,7 +270,7 @@ fun ForgotResetScreen() {
                 if (busy) {
                     BusyMark(modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text("重置密码")
+                    Text(strings.text(R.string.flow_reset_password))
                 }
             }
         }

@@ -1,5 +1,9 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
+import java.io.File
+import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -101,17 +105,17 @@ class AuthFlow286Test {
 
     @Test
     fun `invite share text matches owner final copy`() {
-        val t = inviteShareText("https://chatbot.gravbit.invalid/register?ref=abc", "2.75")
+        val t = inviteShareText(invitationStrings(Locale.CHINA), "https://chatbot.funthrive.cn/register?ref=abc", "2.75")
         assertEquals(
             "我在用 Gravbit 的 AI 对话服务，快来一起体验吧。通过我的链接注册，立得 ￥2.75 体验金（新用户限一次）。\n" +
-                "https://chatbot.gravbit.invalid/register?ref=abc",
+                "https://chatbot.funthrive.cn/register?ref=abc",
             t,
         )
     }
 
     @Test
     fun `invite share text bans old copy and carries new phrases`() {
-        val t = inviteShareText("https://x?ref=abc", "4.00")
+        val t = inviteShareText(invitationStrings(Locale.CHINA), "https://x?ref=abc", "4.00")
         assertFalse("旧首句禁入", t.contains("邀请你一起用"))
         assertFalse("旧奖励句禁入", t.contains("你完成首次对话后，我也得"))
         assertFalse("不可提现禁入", t.contains("提现"))
@@ -125,9 +129,39 @@ class AuthFlow286Test {
     fun `invite share omits the offer when the bonus is absent or disabled`() {
         val url = "https://x?ref=abc"
         for (amount in listOf(null, "", "0.00", "-2.00", "null")) {
-            val text = inviteShareText(url, amount)
+            val text = inviteShareText(invitationStrings(Locale.CHINA), url, amount)
             assertFalse(text.contains("体验金"))
             assertTrue(text.endsWith("\n$url"))
+        }
+    }
+
+    @Test
+    fun invitationUsesEnglishResourcesWithoutChangingLinkOrCredit() {
+        val url = "https://x.example/register?ref=offline-fixture"
+        val text = inviteShareText(invitationStrings(Locale.US), url, "2.75")
+        assertTrue(text.startsWith("I use Gravbit for AI chat."))
+        assertTrue(text.contains("2.75"))
+        assertTrue(text.contains("once per new user"))
+        assertTrue(text.endsWith("\n$url"))
+        assertFalse(inviteShareText(invitationStrings(Locale.US), url, "0").contains("trial credit"))
+    }
+
+    private fun invitationStrings(locale: Locale): InterfaceStrings {
+        val qualifier = if (locale.language == "zh") "values-zh" else "values"
+        val relative = "src/main/res/$qualifier/ui_export_strings.xml"
+        val source = listOf(File(relative), File("app/$relative")).first { it.isFile }
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(source)
+        val segments = document.getElementsByTagName("string")
+        val strings = (0 until segments.length).associate { index ->
+            val element = segments.item(index) as org.w3c.dom.Element
+            element.getAttribute("name") to element.textContent
+        }
+        val names = mapOf(
+            R.string.export_ui_invite_existing_text to "export_ui_invite_existing_text",
+            R.string.export_ui_invite_share_credit to "export_ui_invite_share_credit",
+        )
+        return InterfaceStrings { id, params ->
+            String.format(locale, strings.getValue(names.getValue(id)), *params)
         }
     }
 

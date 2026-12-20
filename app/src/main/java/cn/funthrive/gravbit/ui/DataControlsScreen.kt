@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +42,8 @@ import cn.funthrive.gravbit.ui.theme.gravbitCardBg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import cn.funthrive.gravbit.data.LocalHistoryExport
 
 /**
  * 数据控制子页（R6-9 自拟版，统括批准按官方设置行惯例）：
@@ -48,12 +52,48 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun DataControlsScreen() {
+    val strings = interfaceStrings()
         val ctx = LocalContext.current
     var confirmData by remember { mutableStateOf(false) }
     var confirmAccount by remember { mutableStateOf(false) }
     var deleteFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = remember { CoroutineScope(Dispatchers.Main) }
+
+    val standalone = cn.funthrive.gravbit.data.ByokStore.isByok
+    val english = interfaceIsEnglish()
+    val exportScope = rememberCoroutineScope()
+    val localSessions = cn.funthrive.gravbit.chat.AppChat.sessions.filter { it.messages.isNotEmpty() }
+    var confirmExport by remember { mutableStateOf(false) }
+
+    fun exportHistory(confirmed: Boolean) {
+        val sessionsAtTap = cn.funthrive.gravbit.chat.AppChat.sessions.filter { !standalone || it.messages.isNotEmpty() }
+        if (standalone && !LocalHistoryExport.canExport(sessionsAtTap.size, confirmed, exportScope.isActive)) return
+        busy = true
+        exportScope.launch {
+            val f = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    cn.funthrive.gravbit.chat.HistoryArchive.exportZip(
+                        java.io.File(ctx.cacheDir, "exports"),
+                        sessionsAtTap,
+                    )
+                }
+            }.getOrNull()
+            busy = false
+            if (f != null && LocalHistoryExport.canOpenShare(true, isActive)) {
+                try {
+                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "application/zip"
+                        putExtra(android.content.Intent.EXTRA_STREAM, androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".camerafile", f))
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    ctx.startActivity(android.content.Intent.createChooser(share, if (english) "Export local history" else "导出本机历史"))
+                } catch (_: Exception) {
+                    GravitToast.show(if (english) "Could not export history" else "导出历史失败")
+                }
+            } else GravitToast.show(if (english) "Could not export history" else "导出历史失败")
+        }
+    }
 
     Scaffold { padding ->
         Column(
@@ -70,94 +110,54 @@ fun DataControlsScreen() {
                         IconLine.IcChevronLeft(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
-                Text("数据控制", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+                Text(if (standalone && english) "Local data controls" else "数据控制", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
             }
             Spacer(Modifier.height(18.dp))
             Column(
                 Modifier.fillMaxWidth().background(gravbitCardBg(), RoundedCornerShape(20.dp)).padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
                 // R9-7 历史导入导出（官方 zip 互通，基准表 v1.1）
-                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                    androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-                ) { uri ->
-                    if (uri != null) {
-                        busy = true
-                        scope.launch {
-                            val r = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                                runCatching {
-                                    ctx.contentResolver.openInputStream(uri)?.use { ins ->
-                                        cn.funthrive.gravbit.chat.HistoryArchive.importZip(ins, cn.funthrive.gravbit.chat.AppChat.storeForSync())
-                                    }
-                                }
-                            }
-                            busy = false
-                            r.getOrNull()?.let { res ->
-                                cn.funthrive.gravbit.chat.AppChat.reloadSessions()
-                                GravitToast.show(
-                                    "新增 " + res.addedSessions + " 个会话，合并 " + res.mergedMessages + " 条消息" +
-                                        if (res.skipped > 0) "，跳过 " + res.skipped + " 个" else ""
-                                )
-                            } ?: GravitToast.show("导入失败：格式不符")
-                        }
+                if (standalone) {
+                    NormalRow(if (english) "Export local history" else "导出本机历史", busy || localSessions.isEmpty()) {
+                        confirmExport = true
                     }
-                }
-                NormalRow("按官方格式导出历史", busy) {
-                    busy = true
-                    scope.launch {
-                        val f = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            runCatching {
-                                cn.funthrive.gravbit.chat.HistoryArchive.exportZip(
-                                    java.io.File(ctx.cacheDir, "exports"),
-                                    cn.funthrive.gravbit.chat.AppChat.sessions,
-                                )
-                            }
-                        }.getOrNull()
-                        busy = false
-                        if (f != null) {
-                            try {
-                                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "application/zip"
-                                    putExtra(android.content.Intent.EXTRA_STREAM, androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".camerafile", f))
-                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                ctx.startActivity(android.content.Intent.createChooser(share, "导出历史"))
-                            } catch (_: Exception) {
-                                GravitToast.show("导出失败")
-                            }
-                        } else GravitToast.show("导出失败")
+                    if (localSessions.isEmpty()) {
+                        Text(if (english) "There are no local conversations to export." else "此设备没有可导出的对话。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                } else {
+                    NormalRow("按官方格式导出历史", busy) { exportHistory(confirmed = true) }
                 }
-                NormalRow("导入历史 链接或 zip", busy) {
+                NormalRow(if (standalone && english) "Import history (link or ZIP)" else "导入历史（链接或 ZIP）", busy) {
                     Session.navigate(Screen.ImportTutorial)
                 }
                 // R22：同步失败的会话（重试 3 次后挂起）手动重试入口
                 val pendingSync = cn.funthrive.gravbit.net.Sync.pendingPushIds.toList()
                 if (!cn.funthrive.gravbit.data.ByokStore.isByok && pendingSync.isNotEmpty()) {
-                    NormalRow("同步未上传会话 " + pendingSync.size, busy) {
+                    NormalRow(strings.text(R.string.flow_sync_pending, pendingSync.size), busy) {
                         busy = true
                         scope.launch {
                             val pr = cn.funthrive.gravbit.net.Sync.pushSessions(
                                 cn.funthrive.gravbit.chat.AppChat.storeForSync(), pendingSync,
                             )
                             busy = false
-                            if (pr.failed.isEmpty()) GravitToast.show("已同步 " + pr.pushed + " 个会话")
-                            else GravitToast.show("仍有 " + pr.failed.size + " 个未同步", 2200)
+                            if (pr.failed.isEmpty()) GravitToast.show(strings.text(R.string.flow_sync_done, pr.pushed))
+                            else GravitToast.show(strings.text(R.string.flow_sync_not_done, pr.failed.size), 2200)
                         }
                     }
                 }
                 // R14 双模式：BYOK 无账号，删除/注销行隐藏；导入导出两条模式均可用
                 if (!cn.funthrive.gravbit.data.ByokStore.isByok) {
-                    DangerRow("删除我的数据", busy) { confirmData = true }
-                    DangerRow("注销账号", busy) { deleteFailed = false; confirmAccount = true }
+                    DangerRow(strings.text(R.string.flow_remove_my_data), busy) { confirmData = true }
+                    DangerRow(strings.text(R.string.flow_delete_account), busy) { deleteFailed = false; confirmAccount = true }
                     if (deleteFailed) {
-                        NormalRow("重新查询注销状态", busy) { deleteFailed = false; confirmAccount = true }
+                        NormalRow(strings.text(R.string.flow_query_account_deletion), busy) { deleteFailed = false; confirmAccount = true }
                     }
                 }
             }
             if (!cn.funthrive.gravbit.data.ByokStore.isByok) {
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "删除我的数据会清除对话、附件和同步数据，已发布的分享链接会失效。注销账号时赠送余额和剩余 Flash Token 清零，充值余额按原支付渠道退回。",
+                    strings.text(R.string.flow_data_actions_info),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -166,11 +166,26 @@ fun DataControlsScreen() {
         }
     }
 
+    if (confirmExport && standalone) {
+        AlertDialog(
+            onDismissRequest = { confirmExport = false },
+            title = { Text(if (english) "Export local history?" else "导出本机历史？") },
+            text = { Text(LocalHistoryExport.disclosure(english)) },
+            confirmButton = {
+                TextButton(onClick = { confirmExport = false; exportHistory(confirmed = true) }) {
+                    Text(if (english) "Create ZIP" else "创建 ZIP")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmExport = false }) { Text(if (english) "Cancel" else "取消") }
+            },
+        )
+    }
     if (confirmData) {
         AlertDialog(
             onDismissRequest = { confirmData = false },
-            title = { Text("删除我的数据") },
-            text = { Text("会话、附件和同步数据将永久删除，已发布的分享链接会失效。账户、余额和账单记录会保留。") },
+            title = { Text(strings.text(R.string.flow_remove_my_data)) },
+            text = { Text(strings.text(R.string.flow_data_delete_warning)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmData = false
@@ -188,7 +203,7 @@ fun DataControlsScreen() {
                                 cn.funthrive.gravbit.chat.AppChat.deleteAllLocal()
                                 cn.funthrive.gravbit.net.Sync.onLogin()
                                 cn.funthrive.gravbit.chat.AppChat.syncImmediately()
-                                GravitToast.show("已删除服务器与本地数据")
+                                GravitToast.show(strings.text(R.string.flow_server_device_data_deleted))
                             }
                             is Api.Result.Err -> {
                                 cn.funthrive.gravbit.net.Sync.onLogin()
@@ -196,9 +211,9 @@ fun DataControlsScreen() {
                             }
                         }
                     }
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(strings.text(R.string.ui_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmData = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { confirmData = false }) { Text(strings.text(R.string.ui_cancel)) } },
         )
     }
     if (confirmAccount) {

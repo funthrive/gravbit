@@ -113,6 +113,9 @@ private fun maskPhone(value: String): String {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountScreen() {
+    val strings = interfaceStrings()
+    var confirmRemoveByokKey by remember { mutableStateOf(false) }
+    if (confirmRemoveByokKey) ByokExitDialog { confirmRemoveByokKey = false }
         val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -175,7 +178,7 @@ fun AccountScreen() {
                     android.net.Uri.parse(url),
                 )
             )
-        }.onFailure { GravitToast.show("无法打开支付宝，请重试") }
+        }.onFailure { GravitToast.show(strings.text(R.string.surface_alipay_unavailable)) }
     }
 
     fun refreshBalance() {
@@ -211,7 +214,7 @@ fun AccountScreen() {
                 }
                 is Api.Result.Err -> {
                     inviteCreateFailed = false
-                    inviteError = r.message.ifBlank { "邀请链接获取失败，请重试" }
+                    inviteError = r.message.ifBlank { strings.text(R.string.surface_invite_load_failed) }
                 }
             }
         }
@@ -229,7 +232,7 @@ fun AccountScreen() {
                 is Api.Result.Ok -> {
                     if (r.data.url.isBlank()) {
                         inviteCreateFailed = true
-                        inviteError = "服务端未返回邀请链接，请重试"
+                        inviteError = strings.text(R.string.surface_invite_empty)
                     } else {
                         invite = r.data
                         inviteError = null
@@ -239,7 +242,7 @@ fun AccountScreen() {
                 }
                 is Api.Result.Err -> {
                     inviteCreateFailed = true
-                    inviteError = r.message.ifBlank { "生成邀请链接失败，请重试" }
+                    inviteError = r.message.ifBlank { strings.text(R.string.surface_invite_create_failed) }
                 }
             }
         }
@@ -248,23 +251,23 @@ fun AccountScreen() {
     fun copyInviteLink(url: String) {
         if (url.isBlank()) return
         // #291：复制与分享同源消费——复制完整文案（正文+链接）
-        clipboard.setText(AnnotatedString(inviteShareText(url, invite?.signupBonusDisplay)))
-        GravitToast.show("邀请文案已复制")
+        clipboard.setText(AnnotatedString(inviteShareText(strings, url, invite?.signupBonusDisplay)))
+        GravitToast.show(strings.text(R.string.surface_invite_copied))
     }
 
     fun shareInviteLink(url: String) {
         if (url.isBlank()) return
-        val text = inviteShareText(url, invite?.signupBonusDisplay)
+        val text = inviteShareText(strings, url, invite?.signupBonusDisplay)
         try {
             val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(android.content.Intent.EXTRA_SUBJECT, "Gravbit 邀请")
+                putExtra(android.content.Intent.EXTRA_SUBJECT, strings.text(R.string.surface_invite_title))
                 putExtra(android.content.Intent.EXTRA_TEXT, text)
             }
-            context.startActivity(android.content.Intent.createChooser(send, "分享邀请链接"))
+            context.startActivity(android.content.Intent.createChooser(send, strings.text(R.string.surface_invite_share)))
         } catch (_: Exception) {
             copyInviteLink(url)
-            GravitToast.show("分享不可用，已复制邀请链接")
+            GravitToast.show(strings.text(R.string.surface_invite_share_copy))
         }
     }
 
@@ -277,7 +280,7 @@ fun AccountScreen() {
     fun onPaid() {
         android.util.Log.d("GravbitPay", "paid id=" + (payOrder?.id ?: "?") + " refresh_balance=1 refresh_caps=1")
         payOk = true
-        payMsg = "充值成功，余额已更新"
+        payMsg = strings.text(R.string.surface_topup_success)
         waiting = false
         payOrder = null
         refreshBalance()
@@ -299,13 +302,13 @@ fun AccountScreen() {
                 when {
                     ord == null -> {
                         payOk = false
-                        payMsg = "未找到该订单，请稍后重试"
+                        payMsg = strings.text(R.string.surface_order_not_found)
                     }
                     ord.status == "paid" -> onPaid()
                     ord.status == "cancelled" || ord.status == "expired" || ord.status == "closed" -> {
                         payOk = false
                         waiting = false
-                        payMsg = "订单已关闭，请重新发起支付"
+                        payMsg = strings.text(R.string.surface_order_closed)
                     }
                     else -> {
                         // pending=正常等待，不报错；完成后轮询/刷新会自动入账
@@ -317,7 +320,7 @@ fun AccountScreen() {
                 Session.handleAuthExpired()
             } else {
                 payOk = false
-                payMsg = "查询订单失败，请检查网络后重试"
+                payMsg = strings.text(R.string.surface_order_lookup_failed)
             }
         }
     }
@@ -344,7 +347,7 @@ fun AccountScreen() {
                 is Api.Result.Ok -> {
                     payOrder = r.data
                     waiting = true
-                    payMsg = "已打开支付宝手机支付，完成支付后返回本页"
+                    payMsg = strings.text(R.string.surface_payment_handoff)
                     android.util.Log.d(
                         "GravbitPay",
                         "create ok id=" + r.data.id + " host=" + runCatching {
@@ -360,7 +363,7 @@ fun AccountScreen() {
                     if (!ok) {
                         waiting = false
                         payOk = false
-                        payMsg = "无法打开支付宝，请重试"
+                        payMsg = strings.text(R.string.surface_alipay_unavailable)
                     }
                 }
                 is Api.Result.Err -> {
@@ -372,10 +375,10 @@ fun AccountScreen() {
                     }
                     android.util.Log.d("GravbitPay", "create err status=" + r.status + " code=" + r.code)
                     payMsg = when (r.code) {
-                        "RATE_LIMITED" -> "下单过于频繁，请稍后再试"
-                        "BAD_AMOUNT" -> "金额不合法，请输入整数元"
-                        "CHANNEL_UNAVAILABLE", "NOT_FOUND" -> "手机支付暂未开通，请稍后再试"
-                        else -> r.message.ifBlank { "创建订单失败，请重试" }
+                        "RATE_LIMITED" -> strings.text(R.string.surface_order_rate)
+                        "BAD_AMOUNT" -> strings.text(R.string.surface_order_amount_integer)
+                        "CHANNEL_UNAVAILABLE", "NOT_FOUND" -> strings.text(R.string.surface_payment_unavailable_try)
+                        else -> r.message.ifBlank { strings.text(R.string.surface_order_create_failed) }
                     }
                 }
             }
@@ -404,16 +407,16 @@ fun AccountScreen() {
         }
     }
     fun bindErr(code: String, msg: String): String = when (code) {
-        "EMAIL_TAKEN" -> "该邮箱已被其他账号使用"
-        "EMAIL_CODE_INVALID" -> "验证码错误"
-        "EMAIL_CODE_EXPIRED" -> "验证码已过期，请重新获取"
-        "RATE_LIMITED" -> "操作过于频繁，请稍后再试"
+        "EMAIL_TAKEN" -> strings.text(R.string.surface_email_taken)
+        "EMAIL_CODE_INVALID" -> strings.text(R.string.surface_code_wrong)
+        "EMAIL_CODE_EXPIRED" -> strings.text(R.string.surface_code_expired)
+        "RATE_LIMITED" -> strings.text(R.string.chat_retry_rate)
         else -> msg.ifBlank { code }
     }
     fun sendBindCode() {
         val e = bindEmail.trim()
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) {
-            bindMsg = "请输入有效邮箱"
+            bindMsg = strings.text(R.string.ui_email_required)
             return
         }
         bindCodeBusy = true
@@ -424,7 +427,7 @@ fun AccountScreen() {
             when (r) {
                 is Api.Result.Ok -> {
                     bindCooldown = r.data.coerceAtLeast(1)
-                    bindMsg = "验证码已发送"
+                    bindMsg = strings.text(R.string.surface_code_sent)
                 }
                 is Api.Result.Err -> bindMsg = bindErr(r.code, r.message)
             }
@@ -433,11 +436,11 @@ fun AccountScreen() {
     fun doBindEmail() {
         val e = bindEmail.trim()
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) {
-            bindMsg = "请输入有效邮箱"
+            bindMsg = strings.text(R.string.ui_email_required)
             return
         }
         if (bindCode.length != 6) {
-            bindMsg = "请输入 6 位验证码"
+            bindMsg = strings.text(R.string.surface_code_six_digits)
             return
         }
         bindBusy = true
@@ -451,7 +454,7 @@ fun AccountScreen() {
                     bindOpen = false
                     bindEmail = ""
                     bindCode = ""
-                    identityMsg = "邮箱已绑定"
+                    identityMsg = strings.text(R.string.surface_email_linked)
                 }
                 is Api.Result.Err -> bindMsg = bindErr(r.code, r.message)
             }
@@ -464,7 +467,7 @@ fun AccountScreen() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) {
                     runCatching {
-                        val raw = decodeSampledUri(context, uri, maxPx = 512) ?: error("无法读取图片")
+                        val raw = decodeSampledUri(context, uri, maxPx = 512) ?: error(strings.text(R.string.surface_avatar_read_failed))
                         val maxSide = 256
                         val w0: Int = raw.width
                         val h0: Int = raw.height
@@ -483,19 +486,19 @@ fun AccountScreen() {
                         } else {
                             android.graphics.Bitmap.CompressFormat.JPEG
                         }
-                        check(bmp.compress(format, 90, out)) { "无法编码头像" }
+                        check(bmp.compress(format, 90, out)) { strings.text(R.string.surface_avatar_encode_failed) }
                         val bytes = out.toByteArray()
-                        if (bytes.size > 5_242_880) error("图片超过 5MB")
+                        if (bytes.size > 5_242_880) error(strings.text(R.string.surface_avatar_size_limit))
                         Api.uploadAvatar(bytes)
                     }
                 }
                 identityMsg = when {
-                    r.isFailure -> "头像更新失败：" + (r.exceptionOrNull()?.message ?: "")
+                    r.isFailure -> strings.text(R.string.surface_avatar_failed, r.exceptionOrNull()?.message.orEmpty())
                     (r.getOrNull() as? Api.Result<Unit>) is Api.Result.Ok -> {
                         AvatarCache.refresh(force = true)
-                        "头像已更新"
+                        strings.text(R.string.surface_avatar_updated)
                     }
-                    else -> "头像更新失败：" + ((r.getOrNull() as? Api.Result.Err)?.message ?: "")
+                    else -> strings.text(R.string.surface_avatar_failed, (r.getOrNull() as? Api.Result.Err)?.message.orEmpty())
                 }
             }
         }
@@ -574,7 +577,7 @@ fun AccountScreen() {
                 if (ord != null && ord.status in listOf("cancelled", "expired", "closed")) {
                     waiting = false
                     payOk = false
-                    payMsg = "订单已关闭，请重新发起支付"
+                    payMsg = strings.text(R.string.surface_order_closed)
                     break
                 }
             }
@@ -582,7 +585,7 @@ fun AccountScreen() {
         if (waiting) {
             waiting = false
             payOk = false
-            payMsg = "尚未检测到支付结果，可点「刷新」重试"
+            payMsg = strings.text(R.string.surface_payment_pending)
         }
     }
 
@@ -623,25 +626,25 @@ fun AccountScreen() {
                     }
                 }
                 Text(
-                    "账户",
+                    strings.text(R.string.surface_account_name),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            AccountGroupLabel("账户")
+            AccountGroupLabel(strings.text(R.string.surface_account_name))
             if (cn.funthrive.gravbit.data.ByokStore.isByok) {
                 ByokAccountCard()
                 Button(
                     onClick = {
-                        // R32（#041-①）：清 BYOK 独立历史/设置，回 guest
-                        Session.exitByokMode()
+                        // Remove only the BYOK key; local conversations and drafts are kept.
+                        confirmRemoveByokKey = true
                     },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 18.dp, bottom = 28.dp)
                         .height(46.dp),
-                ) { Text("退出自带 Key") }
+                ) { Text(if (interfaceIsEnglish()) "Remove API key" else "移除 API Key") }
             } else {
             // —— 余额卡 ——
             Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth()) {
@@ -670,14 +673,14 @@ fun AccountScreen() {
                     val tbExpMs = balance?.tempExpiresMs ?: 0L
                     if (flashTokens > 0L && tbExpMs > System.currentTimeMillis()) {
                         Text(
-                            "剩余 ${String.format(java.util.Locale.US, "%,d", flashTokens)} Flash Token · 当日有效",
+                            strings.text(R.string.surface_flash_remaining, String.format(java.util.Locale.US, "%,d", flashTokens)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
                     Text(
-                        "今日消费 ￥${balance?.todayCostDisplay ?: "—"} · 累计消费 ￥${balance?.totalCostDisplay ?: "—"}",
+                        strings.text(R.string.surface_cost_summary, balance?.todayCostDisplay ?: "—", balance?.totalCostDisplay ?: "—"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
@@ -687,7 +690,7 @@ fun AccountScreen() {
                     val ball = balance?.tokensTotalDisplay
                     if (bt != null || ball != null) {
                         Text(
-                            "今日 ${bt ?: "—"} tokens · 累计 ${ball ?: "—"} tokens",
+                            strings.text(R.string.surface_tokens_summary, bt ?: "—", ball ?: "—"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 3.dp),
@@ -703,7 +706,7 @@ fun AccountScreen() {
             UsageStatsGroup()
 
             // —— 邀请好友（平台模式；BYOK 隐藏） ——
-            AccountGroupLabel("邀请")
+            AccountGroupLabel(strings.text(R.string.surface_invite_group))
             InviteFriendCard(
                 invite = invite,
                 loading = inviteLoading,
@@ -717,7 +720,7 @@ fun AccountScreen() {
             )
 
             // —— 手机支付卡：未开通只显示状态；扫码转账在下方独立卡 ——
-            AccountGroupLabel("充值")
+            AccountGroupLabel(strings.text(R.string.surface_topup))
             Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     if (cfgLoading) {
@@ -725,12 +728,12 @@ fun AccountScreen() {
                     } else if (cfg?.alipayWap == true) {
                         // —— 可用态：支付宝手机支付 ——
                         Text(
-                            "支付宝手机支付",
+                            strings.text(R.string.surface_alipay_mobile),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 10.dp),
                         )
                         Text(
-                            "支付完成后自动到账",
+                            strings.text(R.string.surface_payment_credit_after),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp),
@@ -759,7 +762,7 @@ fun AccountScreen() {
                                 if (v.length <= 16 && v.all { it in '0'..'9' || it == '.' }) amountText = v
                                 payMsg = null
                             },
-                            label = { Text("自定义金额") },
+                            label = { Text(strings.text(R.string.surface_amount_custom)) },
                             prefix = { Text("¥") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -777,7 +780,7 @@ fun AccountScreen() {
                             if (payBusy) {
                                 BusyMark(modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
                             } else {
-                                Text(if (amount != null) "去支付 ¥${rechargeYuan(amount)}" else "去支付")
+                                Text(if (amount != null) "去支付 ¥${rechargeYuan(amount)}" else strings.text(R.string.surface_pay))
                             }
                         }
                         payMsg?.let { msg ->
@@ -795,14 +798,14 @@ fun AccountScreen() {
                             ) {
                                 BusyMark(modifier = Modifier.size(16.dp))
                                 Text(
-                                    "等待支付结果…",
+                                    strings.text(R.string.surface_payment_waiting),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { checkOrderNow() }, enabled = !payBusy) { Text("刷新") }
+                                TextButton(onClick = { checkOrderNow() }, enabled = !payBusy) { Text(strings.text(R.string.surface_refresh)) }
                                 TextButton(
                                     onClick = {
                                         val url = payOrder?.payUrl
@@ -814,20 +817,20 @@ fun AccountScreen() {
                                             }
                                         }
                                     },
-                                ) { Text("重新打开") }
+                                ) { Text(strings.text(R.string.surface_reopen)) }
                                 TextButton(onClick = {
                                     waiting = false
                                     payOk = false
-                                    payMsg = "已停止等待，可重新发起支付"
-                                }) { Text("取消") }
+                                    payMsg = strings.text(R.string.surface_payment_wait_cancelled)
+                                }) { Text(strings.text(R.string.ui_cancel)) }
                             }
                         } else if (!payOk && lastAmountMicro > 0 && payMsg != null) {
-                            TextButton(onClick = { startPay() }) { Text("重试") }
+                            TextButton(onClick = { startPay() }) { Text(strings.text(R.string.flow_update_retry)) }
                         }
                     } else {
                         // #078：在线不可用时仅状态；扫码通道独立展示
                         Text(
-                            "手机支付暂未开通",
+                            strings.text(R.string.surface_payment_unavailable),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 10.dp),
                         )
@@ -842,13 +845,13 @@ fun AccountScreen() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (cfg?.backupPayUrl != null) "备用支付" else "转账查账",
+                        if (cfg?.backupPayUrl != null) strings.text(R.string.surface_payment_backup) else strings.text(R.string.surface_transfer_check),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        if (cfg?.backupPayUrl != null) "到账可能较慢，如持续不到账请提醒管理员为你充值"
-                        else "已通过支付宝转账时，可凭订单号查询",
+                        if (cfg?.backupPayUrl != null) strings.text(R.string.surface_backup_slow)
+                        else strings.text(R.string.surface_transfer_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
@@ -856,7 +859,7 @@ fun AccountScreen() {
                 }
                 TextButton(onClick = { backupOpen = !backupOpen }) {
                     Text(
-                        if (backupOpen) "收起" else if (cfg?.backupPayUrl != null) "备用支付" else "查询",
+                        if (backupOpen) strings.text(R.string.flow_update_minimize) else if (cfg?.backupPayUrl != null) strings.text(R.string.surface_payment_backup) else strings.text(R.string.surface_lookup),
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -875,24 +878,24 @@ fun AccountScreen() {
                     Column(Modifier.padding(20.dp)) {
                         if (cfg?.backupPayUrl != null) {
                             Text(
-                                "打开支付宝支付，备注充值编号，金额自定义",
+                                strings.text(R.string.surface_payment_reference_help),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Button(
                                 onClick = { openAlipayNow() },
                                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(46.dp),
-                            ) { Text("打开支付宝") }
+                            ) { Text(strings.text(R.string.surface_alipay_open)) }
 
                             val ref = Session.me?.payRef.orEmpty()
                             Text(
-                                "充值编号",
+                                strings.text(R.string.surface_payment_reference),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(top = 14.dp),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (ref.isBlank()) {
                                     Text(
-                                        "编号加载失败，请返回重试",
+                                        strings.text(R.string.surface_reference_load_failed),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.weight(1f),
@@ -913,9 +916,9 @@ fun AccountScreen() {
                                     enabled = ref.isNotBlank(),
                                     onClick = {
                                         clipboard.setText(AnnotatedString(ref))
-                                        GravitToast.show("充值编号已复制")
+                                        GravitToast.show(strings.text(R.string.surface_reference_copied))
                                     },
-                                ) { Text("复制编号") }
+                                ) { Text(strings.text(R.string.surface_copy_reference)) }
                             }
 
                             Row(
@@ -928,20 +931,20 @@ fun AccountScreen() {
                             ) {
                                 Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.error))
                                 Text(
-                                    "转账备注必须填写此充值编号，否则无法自动到账",
+                                    strings.text(R.string.surface_reference_required),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = androidx.compose.ui.graphics.Color(0xFF1F2329),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 )
                             }
                             Text(
-                                "联系管理员，提醒管理员为你充值。",
+                                strings.text(R.string.surface_contact_topup),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(top = 12.dp),
                             )
                             Text(
-                                "管理员不会索要你的密码或验证码；除转账备注外无需提供任何账号信息。",
+                                strings.text(R.string.surface_payment_never_share),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 6.dp),
@@ -957,7 +960,7 @@ fun AccountScreen() {
                                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                         )
                         Text(
-                            "已转账？填写支付宝订单号查询入账",
+                            strings.text(R.string.surface_transfer_order_help),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                             modifier = Modifier.padding(top = 14.dp),
@@ -969,14 +972,14 @@ fun AccountScreen() {
                                 tradeNo = raw.filter { it.isDigit() }.take(40)
                                 claimMsg = null
                             },
-                            label = { Text("支付宝订单号") },
-                            placeholder = { Text("16–40 位数字") },
+                            label = { Text(strings.text(R.string.surface_alipay_transaction)) },
+                            placeholder = { Text(strings.text(R.string.surface_transaction_digits)) },
                             singleLine = true,
                             isError = tradeNo.isNotBlank() && !tradeValid,
                             supportingText = {
                                 Text(
-                                    if (tradeNo.isNotBlank() && !tradeValid) "订单号需为 16–40 位数字"
-                                    else "在支付宝账单详情中复制订单号",
+                                    if (tradeNo.isNotBlank() && !tradeValid) strings.text(R.string.surface_transaction_invalid)
+                                    else strings.text(R.string.surface_transaction_receipt),
                                 )
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -994,7 +997,7 @@ fun AccountScreen() {
                                     when (r) {
                                         is Api.Result.Ok -> {
                                             claimOk = true
-                                            claimMsg = "已入账 " + r.data.ifBlank { "余额已更新" }
+                                            claimMsg = strings.text(R.string.surface_credited, r.data.ifBlank { strings.text(R.string.surface_balance_updated) })
                                             tradeNo = ""
                                             refreshBalance()
                                             BalanceCaps.refresh()
@@ -1004,7 +1007,7 @@ fun AccountScreen() {
                                                 Session.handleAuthExpired()
                                             } else {
                                                 claimOk = false
-                                                claimMsg = r.message.ifBlank { "查询失败，请核对订单号后重试" }
+                                                claimMsg = r.message.ifBlank { strings.text(R.string.surface_transfer_lookup_failed) }
                                             }
                                         }
                                     }
@@ -1013,7 +1016,7 @@ fun AccountScreen() {
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp),
                         ) {
                             if (claimBusy) BusyMark(modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                            else Text("查询并入账")
+                            else Text(strings.text(R.string.surface_transfer_claim))
                         }
                         claimMsg?.let {
                             Text(
@@ -1030,7 +1033,7 @@ fun AccountScreen() {
             // —— 充值码兑换卡 ——
             Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("充值码兑换", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.text(R.string.surface_redeem_heading), style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1040,7 +1043,7 @@ fun AccountScreen() {
                         OutlinedTextField(
                             value = code,
                             onValueChange = { code = it.uppercase().trim(); redeemMsg = null },
-                            label = { Text("充值码") },
+                            label = { Text(strings.text(R.string.surface_redeem_code)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                             modifier = Modifier.weight(1f),
@@ -1055,7 +1058,7 @@ fun AccountScreen() {
                                     when (r) {
                                         is Api.Result.Ok -> {
                                             redeemOk = true
-                                            redeemMsg = "兑换成功，当前余额 ${r.data.ifBlank { "已更新" }}"
+                                            redeemMsg = strings.text(R.string.surface_redeem_done, r.data.ifBlank { strings.text(R.string.surface_balance_updated) })
                                             code = ""
                                             refreshBalance()
                                             records = null
@@ -1064,12 +1067,12 @@ fun AccountScreen() {
                                         is Api.Result.Err -> {
                                             redeemOk = false
                                             redeemMsg = when (r.code) {
-                                                "CODE_NOT_FOUND" -> "兑换码不存在，请核对后重试"
-                                                "CODE_USED" -> "该兑换码已被使用"
-                                                "CODE_DISABLED" -> "该兑换码已作废"
-                                                "CODE_EXPIRED" -> "该兑换码已过期"
-                                                "RATE_LIMITED" -> "尝试过于频繁，请一小时后再试"
-                                                else -> r.message.ifBlank { "兑换失败，请稍后重试" }
+                                                "CODE_NOT_FOUND" -> strings.text(R.string.surface_redeem_not_found)
+                                                "CODE_USED" -> strings.text(R.string.surface_redeem_used)
+                                                "CODE_DISABLED" -> strings.text(R.string.surface_redeem_disabled)
+                                                "CODE_EXPIRED" -> strings.text(R.string.surface_redeem_expired)
+                                                "RATE_LIMITED" -> strings.text(R.string.surface_redeem_rate)
+                                                else -> r.message.ifBlank { strings.text(R.string.surface_redeem_failure) }
                                             }
                                         }
                                     }
@@ -1083,7 +1086,7 @@ fun AccountScreen() {
                             if (redeemBusy) {
                                 BusyMark(modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimary)
                             } else {
-                                Text("兑换")
+                                Text(strings.text(R.string.surface_redeem))
                             }
                         }
                     }
@@ -1111,7 +1114,7 @@ fun AccountScreen() {
                         },
                         modifier = Modifier.padding(top = 4.dp),
                     ) {
-                        Text(if (recordsOpen) "收起入账记录" else "余额入账记录")
+                        Text(if (recordsOpen) strings.text(R.string.surface_credit_records_hide) else strings.text(R.string.surface_credit_records))
                     }
                     if (recordsOpen) {
                         if (recordsLoading) {
@@ -1120,7 +1123,7 @@ fun AccountScreen() {
                             val items = records ?: emptyList()
                             if (items.isEmpty()) {
                                 Text(
-                                    "还没有入账记录",
+                                    strings.text(R.string.surface_credit_empty),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1135,7 +1138,7 @@ fun AccountScreen() {
                                                 when {
                                                     item.kind != "daily_grant" -> item.amountDisplay
                                                     item.grantTokens > 0 -> "+${String.format(java.util.Locale.US, "%,d", item.grantTokens)} Flash Token"
-                                                    else -> "每日权益发放"
+                                                    else -> strings.text(R.string.surface_credits_daily)
                                                 },
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.primary,
@@ -1157,12 +1160,12 @@ fun AccountScreen() {
             // —— 外观组 ——
             Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                    Text("外观", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.text(R.string.ui_appearance), style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        for (p in listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")) {
+                        for (p in listOf("system" to strings.text(R.string.ui_language_system), "light" to strings.text(R.string.ui_light), "dark" to strings.text(R.string.ui_dark))) {
                             FilterChip(
                                 selected = SettingsStore.themePreference == p.first,
                                 onClick = { SettingsStore.updateThemePreference(p.first) },
@@ -1210,7 +1213,7 @@ fun AccountScreen() {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    "手机号：" + (me?.phone?.takeIf { it.isNotBlank() }?.let { maskPhone(it) } ?: "未绑定"),
+                                    "手机号：" + (me?.phone?.takeIf { it.isNotBlank() }?.let { maskPhone(it) } ?: strings.text(R.string.surface_identity_unlinked)),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1221,7 +1224,7 @@ fun AccountScreen() {
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "邮箱：" + (me?.email?.takeIf { it.isNotBlank() } ?: "未绑定"),
+                                        "邮箱：" + (me?.email?.takeIf { it.isNotBlank() } ?: strings.text(R.string.surface_identity_unlinked)),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1234,7 +1237,7 @@ fun AccountScreen() {
                                         },
                                     ) {
                                         Text(
-                                            if (me?.email.isNullOrBlank()) "绑定邮箱" else "更换邮箱",
+                                            if (me?.email.isNullOrBlank()) strings.text(R.string.surface_email_bind) else strings.text(R.string.surface_email_change),
                                             fontSize = 12.sp,
                                         )
                                     }
@@ -1244,8 +1247,8 @@ fun AccountScreen() {
                         Row(modifier = Modifier.padding(top = 8.dp)) {
                             TextButton(onClick = {
                                 nicknameInput = Session.me?.nickname.orEmpty()
-                            }) { Text("修改昵称") }
-                            TextButton(onClick = { avatarPicker.launch("image/*") }) { Text("更换头像") }
+                            }) { Text(strings.text(R.string.surface_nickname_edit)) }
+                            TextButton(onClick = { avatarPicker.launch("image/*") }) { Text(strings.text(R.string.surface_avatar_change)) }
                         }
                         if (identityMsg != null) {
                             Text(
@@ -1259,11 +1262,11 @@ fun AccountScreen() {
             }
 
             // —— 关于组：版本/检查更新/隐私/删除/注销（UPDATE-UX：抑制只影响弹窗与红点，入口保留） ——
-            AccountGroupLabel("关于")
+            AccountGroupLabel(strings.text(R.string.ui_about))
             Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                     Text(
-                        "版本 v${Updater.localVersionName(context)} · 构建 ${Updater.localVersionCode(context)}",
+                        strings.text(R.string.surface_version_build, Updater.localVersionName(context), Updater.localVersionCode(context)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),
@@ -1279,10 +1282,10 @@ fun AccountScreen() {
                     TextButton(onClick = {
                         // R30（令 #033）：手动检查=toast 三态（与自动朗读同款）
                         if (Updater.checking) {
-                            GravitToast.show("正在检查…")
+                            GravitToast.show(strings.text(R.string.ui_checking))
                             return@TextButton
                         }
-                        GravitToast.show("正在检查更新…")
+                        GravitToast.show(strings.text(R.string.ui_update_checking))
                         Updater.check(context, silent = false) { outcome ->
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 when (outcome) {
@@ -1299,32 +1302,32 @@ fun AccountScreen() {
                             }
                         }
                     }) {
-                        Text("检查更新")
+                        Text(strings.text(R.string.ui_update))
                     }
                     if (Updater.hasUpdate || Updater.downloadState != Updater.DownloadState.Idle) {
                         val updateLabel = when (Updater.downloadState) {
                             Updater.DownloadState.Downloading ->
-                                "${updaterDownloadSummary()} · 查看"
-                            Updater.DownloadState.Ready -> "已下载，点安装"
-                            Updater.DownloadState.Error -> "更新失败，查看/重试"
-                            else -> "安装新版本 ${Updater.remoteVersionName}"
+                                strings.text(R.string.surface_update_view, updaterDownloadSummary())
+                            Updater.DownloadState.Ready -> strings.text(R.string.surface_download_ready)
+                            Updater.DownloadState.Error -> strings.text(R.string.surface_download_view_error)
+                            else -> strings.text(R.string.surface_version_install_new, Updater.remoteVersionName.orEmpty())
                         }
                         TextButton(onClick = { cn.funthrive.gravbit.ui.UpdaterPrompt.show() }) {
                             Text(updateLabel, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     TextButton(onClick = { Session.navigate(Screen.Privacy) }) {
-                        Text("隐私政策")
+                        Text(strings.text(R.string.ui_privacy))
                     }
                     TextButton(onClick = { Session.navigate(Screen.DataControls) }) {
-                        Text("数据控制")
+                        Text(strings.text(R.string.ui_data_controls))
                     }
                     TextButton(onClick = {
                         confirmDeleteAccount = true
                         actionMsg = null
                         deleteFailed = false
                     }) {
-                        Text("注销账户", color = MaterialTheme.colorScheme.error)
+                        Text(strings.text(R.string.surface_delete_account), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -1347,7 +1350,7 @@ fun AccountScreen() {
                     actionMsg = null
                     deleteFailed = false
                 }) {
-                    Text("重新查询注销状态", color = MaterialTheme.colorScheme.primary)
+                    Text(strings.text(R.string.flow_query_account_deletion), color = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -1358,7 +1361,7 @@ fun AccountScreen() {
                     .padding(top = 18.dp, bottom = 28.dp)
                     .height(46.dp),
             ) {
-                Text("退出登录")
+                Text(strings.text(R.string.ui_sign_out))
             }
             }
         }
@@ -1380,7 +1383,7 @@ fun AccountScreen() {
             AlertDialog(
                 onDismissRequest = { if (!bindBusy) bindOpen = false },
                 title = {
-                    Text(if (Session.me?.email.isNullOrBlank()) "绑定邮箱" else "更换邮箱")
+                    Text(if (Session.me?.email.isNullOrBlank()) strings.text(R.string.surface_email_bind) else strings.text(R.string.surface_email_change))
                 },
                 text = {
                     Column {
@@ -1388,7 +1391,7 @@ fun AccountScreen() {
                             value = bindEmail,
                             onValueChange = { bindEmail = it; bindMsg = null },
                             singleLine = true,
-                            label = { Text("邮箱") },
+                            label = { Text(strings.text(R.string.flow_email)) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
@@ -1399,7 +1402,7 @@ fun AccountScreen() {
                                 value = bindCode,
                                 onValueChange = { bindCode = it.filter { c -> c.isDigit() }.take(6); bindMsg = null },
                                 singleLine = true,
-                                label = { Text("验证码") },
+                                label = { Text(strings.text(R.string.surface_code)) },
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(
@@ -1408,9 +1411,9 @@ fun AccountScreen() {
                                 modifier = Modifier.padding(start = 6.dp),
                             ) {
                                 Text(
-                                    if (bindCodeBusy) "发送中…"
+                                    if (bindCodeBusy) strings.text(R.string.surface_code_sending)
                                     else if (bindCooldown > 0) "${bindCooldown}s"
-                                    else "获取验证码",
+                                    else strings.text(R.string.flow_request_code),
                                     fontSize = 12.sp,
                                 )
                             }
@@ -1419,13 +1422,13 @@ fun AccountScreen() {
                             Text(
                                 bindMsg ?: "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (bindMsg == "验证码已发送") MaterialTheme.colorScheme.primary
+                                color = if (bindMsg == strings.text(R.string.surface_code_sent)) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 6.dp),
                             )
                         }
                         Text(
-                            "绑定后手机号和邮箱可用同一密码登录；不影响密码、余额与历史。",
+                            strings.text(R.string.surface_binding_effect),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 8.dp),
@@ -1437,10 +1440,10 @@ fun AccountScreen() {
                         onClick = { doBindEmail() },
                         enabled = !bindBusy && bindCode.length == 6 &&
                             android.util.Patterns.EMAIL_ADDRESS.matcher(bindEmail.trim()).matches(),
-                    ) { Text(if (bindBusy) "绑定中…" else "确认绑定") }
+                    ) { Text(if (bindBusy) strings.text(R.string.surface_binding_progress) else strings.text(R.string.surface_binding_confirm)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { if (!bindBusy) bindOpen = false }) { Text("取消") }
+                    TextButton(onClick = { if (!bindBusy) bindOpen = false }) { Text(strings.text(R.string.ui_cancel)) }
                 },
             )
         }
@@ -1449,14 +1452,14 @@ fun AccountScreen() {
         nicknameInput?.let { cur ->
             AlertDialog(
                 onDismissRequest = { nicknameInput = null },
-                title = { Text("修改昵称") },
+                title = { Text(strings.text(R.string.surface_nickname_edit)) },
                 text = {
                     Column {
                         OutlinedTextField(
                             value = cur,
                             onValueChange = { nicknameInput = it },
                             singleLine = true,
-                            label = { Text("昵称 2-20 字符") },
+                            label = { Text(strings.text(R.string.surface_nickname_length)) },
                         )
                     }
                 },
@@ -1472,18 +1475,18 @@ fun AccountScreen() {
                                         is Api.Result.Ok -> {
                                             val meR = withContext(Dispatchers.IO) { Api.me() }
                                             if (meR is Api.Result.Ok) Session.me = meR.data
-                                            "昵称已更新"
+                                            strings.text(R.string.surface_nickname_changed)
                                         }
-                                        is Api.Result.Err -> "昵称设置失败：" + r.message
+                                        is Api.Result.Err -> strings.text(R.string.surface_nickname_failed, r.message)
                                     }
                                 }
                             }
                         },
                         enabled = cur.trim().length in 2..20,
-                    ) { Text("保存") }
+                    ) { Text(strings.text(R.string.chat_save)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { nicknameInput = null }) { Text("取消") }
+                    TextButton(onClick = { nicknameInput = null }) { Text(strings.text(R.string.ui_cancel)) }
                 },
             )
         }
@@ -1528,16 +1531,17 @@ private fun InviteFriendCard(
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
 ) {
+    val strings = interfaceStrings()
     var rulesOpen by remember { mutableStateOf(false) }
     val signupAmount = inviteCreditText(invite?.signupBonusDisplay)
     val inviterAmount = inviteCreditText(invite?.inviterRewardDisplay)
     val maxInv = invite?.maxInvites?.takeIf { it >= 0 }
     val rewardRule = buildString {
-        if (signupAmount != null) append("新用户通过邀请链接注册后获得 $signupAmount 体验金。")
+        if (signupAmount != null) append(strings.text(R.string.export_ui_invite_signup_amount, signupAmount))
         if (inviterAmount != null) {
-            append("受邀人完成首次有效对话后，邀请人获得 $inviterAmount 赠送额度。")
+            append(strings.text(R.string.export_ui_invite_referrer_amount, inviterAmount))
         } else {
-            append("邀请奖励以活动页面公示为准。")
+            append(strings.text(R.string.surface_invite_experience))
         }
     }
     Card(
@@ -1555,7 +1559,7 @@ private fun InviteFriendCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    "邀请好友",
+                    strings.text(R.string.surface_invite_friend),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(start = 8.dp),
                 )
@@ -1569,7 +1573,7 @@ private fun InviteFriendCard(
                 modifier = Modifier.padding(top = 4.dp),
             )
             Text(
-                "邀请码用于准入，不返奖励；推荐链接邀请人奖励于被邀请人首次有效对话后到账。奖励为余额，不可提现。",
+                strings.text(R.string.surface_invite_rules_small),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 modifier = Modifier.padding(top = 2.dp),
@@ -1583,7 +1587,7 @@ private fun InviteFriendCard(
                     ) {
                         BusyMark(Modifier.size(16.dp))
                         Text(
-                            "正在获取邀请链接…",
+                            strings.text(R.string.surface_invite_fetching),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 8.dp),
@@ -1599,7 +1603,7 @@ private fun InviteFriendCard(
                         TextButton(
                             onClick = if (createFailed) onCreate else onRefresh,
                             enabled = !creating,
-                        ) { Text("重试") }
+                        ) { Text(strings.text(R.string.flow_update_retry)) }
                     }
                     else -> Button(
                         onClick = onCreate,
@@ -1608,9 +1612,9 @@ private fun InviteFriendCard(
                     ) {
                         if (creating) {
                             BusyMark(Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
-                            Text("生成中…", modifier = Modifier.padding(start = 8.dp))
+                            Text(strings.text(R.string.surface_invite_generating), modifier = Modifier.padding(start = 8.dp))
                         } else {
-                            Text("生成链接")
+                            Text(strings.text(R.string.surface_invite_generate))
                         }
                     }
                 }
@@ -1620,7 +1624,7 @@ private fun InviteFriendCard(
                     onValueChange = {},
                     readOnly = true,
                     singleLine = true,
-                    label = { Text("邀请链接") },
+                    label = { Text(strings.text(R.string.surface_invite_link)) },
                     textStyle = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 )
@@ -1631,11 +1635,11 @@ private fun InviteFriendCard(
                     OutlinedButton(
                         onClick = { onCopy(url) },
                         modifier = Modifier.weight(1f).height(44.dp),
-                    ) { Text("复制链接") }
+                    ) { Text(strings.text(R.string.surface_invite_copy_link)) }
                     Button(
                         onClick = { onShare(url) },
                         modifier = Modifier.weight(1f).height(44.dp),
-                    ) { Text("分享") }
+                    ) { Text(strings.text(R.string.chat_share)) }
                 }
                 Row(
                     modifier = Modifier
@@ -1648,11 +1652,11 @@ private fun InviteFriendCard(
                     val inv = invite
                     val validText = inv?.validCount?.takeIf { it >= 0 }?.toString() ?: "—"
                     val pendingText = inv?.pendingCount?.takeIf { it >= 0 }?.toString() ?: "—"
-                    InviteStat("有效", validText, Modifier.weight(1f))
-                    InviteStat("待有效", pendingText, Modifier.weight(1f))
-                    InviteStat("上限", maxInv?.toString() ?: "—", Modifier.weight(1f))
+                    InviteStat(strings.text(R.string.surface_invite_valid), validText, Modifier.weight(1f))
+                    InviteStat(strings.text(R.string.surface_invite_pending), pendingText, Modifier.weight(1f))
+                    InviteStat(strings.text(R.string.surface_invite_limit), maxInv?.toString() ?: "—", Modifier.weight(1f))
                     InviteStat(
-                        "已到账",
+                        strings.text(R.string.surface_invite_credited),
                         inv?.rewardDisplay?.ifBlank { "—" }?.let { if (it == "—") it else "￥" + it } ?: "—",
                         Modifier.weight(1f),
                     )
@@ -1664,23 +1668,23 @@ private fun InviteFriendCard(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(top = 8.dp),
                     )
-                    TextButton(onClick = onRefresh) { Text("重试") }
+                    TextButton(onClick = onRefresh) { Text(strings.text(R.string.flow_update_retry)) }
                 }
             }
             TextButton(onClick = { rulesOpen = !rulesOpen }, modifier = Modifier.padding(top = 2.dp)) {
-                Text(if (rulesOpen) "收起规则" else "邀请规则", fontSize = 12.sp)
+                Text(if (rulesOpen) strings.text(R.string.surface_invite_rules_hide) else strings.text(R.string.surface_invite_rules_show), fontSize = 12.sp)
             }
             if (rulesOpen) {
                 Column(Modifier.padding(top = 2.dp)) {
-                    val limitText = maxInv?.let { "有效邀请上限 $it 人。" }.orEmpty()
-                    Text("邀请奖励规则", style = MaterialTheme.typography.labelLarge)
+                    val limitText = maxInv?.let { strings.text(R.string.surface_invite_max_people, it) }.orEmpty()
+                    Text(strings.text(R.string.surface_invite_reward_rules), style = MaterialTheme.typography.labelLarge)
                     Text(
                         "1. $rewardRule\n" +
-                        "2. 有效对话指被邀请人正常提问并收到模型回复；未实际使用或虚假注册不计有效，奖励可撤销。\n" +
-                        "3. 每位新用户仅可被邀请一次。$limitText\n" +
-                        "4. 体验金发放至账户余额，可用于消费，不可提现、不可转让；余额不可转回充值码。\n" +
-                        "5. 具体价格以服务内价格页实时公示为准；计费按实际用量扣减。\n" +
-                        "6. 禁止虚假/批量注册、冒用他人信息；规则调整前站内公告；举报或咨询 support@gravbit.invalid，15 个工作日内回复。\n",
+                        strings.text(R.string.export_ui_invite_rules_2) +
+                        strings.text(R.string.export_ui_invite_rules_3, limitText) +
+                        strings.text(R.string.export_ui_invite_rules_4) +
+                        strings.text(R.string.export_ui_invite_rules_5) +
+                        "6. 禁止虚假/批量注册、冒用他人信息；规则调整前站内公告；如需反馈，请通过项目问题页联系维护者。\n",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -1711,6 +1715,7 @@ private fun InviteStat(label: String, value: String, modifier: Modifier = Modifi
 /** BYOK 模式账户页：本地 Key 摘要+官方余额（直连查询，本地展示）+今日 tokens+免责（契约 §5.3，零 gate 调用） */
 @Composable
 private fun ByokAccountCard() {
+    val strings = interfaceStrings()
     // R27（令 #030）：与顶栏胶囊同源（BalanceCaps 5 分钟缓存），不再各自发请求
     LaunchedEffect(Unit) { BalanceCaps.refresh() }
     val balance = BalanceCaps.byokBalanceDisplay
@@ -1718,9 +1723,15 @@ private fun ByokAccountCard() {
     val todayTokens = BalanceCaps.byokTodayTokens
     Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Column(modifier = Modifier.padding(20.dp)) {
-            Text("自带 Key 模式", style = MaterialTheme.typography.titleMedium)
             Text(
-                "密钥只存本机，不上传。\n${cn.funthrive.gravbit.data.ByokStore.keyMasked()}",
+                androidx.compose.ui.res.stringResource(cn.funthrive.gravbit.R.string.app_name),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(if (interfaceIsEnglish()) "Standalone Key mode" else "独立自带 Key 模式",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                strings.text(R.string.export_ui_byok_key_description, cn.funthrive.gravbit.data.ByokStore.keyMasked()),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
@@ -1739,13 +1750,13 @@ private fun ByokAccountCard() {
                 }
             }
             Text(
-                "今日 ${fmtTokens(todayTokens)} tokens · 本地统计",
+                strings.text(R.string.surface_byok_device_usage, fmtTokens(todayTokens)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
-                "DeepSeek 余额，直连 api.deepseek.com 查询，缓存 5 分钟。\n无充值码，无服务器存储，无多端同步。\n对话与设置只存本机。",
+                strings.text(R.string.export_ui_byok_account_backup),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -1755,7 +1766,7 @@ private fun ByokAccountCard() {
     Spacer(Modifier.height(14.dp))
     Card(shape = RoundedCornerShape(20.dp), colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg()), elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
-            TextButton(onClick = { Session.navigate(Screen.Privacy) }) { Text("隐私政策") }
+            TextButton(onClick = { Session.navigate(Screen.Privacy) }) { Text(strings.text(R.string.ui_privacy)) }
         }
     }
 }
@@ -1767,8 +1778,8 @@ private fun inviteCreditText(value: String?): String? {
     return "￥${amount.removeSuffix(".00")}"
 }
 
-internal fun inviteShareText(url: String, signupBonusDisplay: String?): String = buildString {
-    append("我在用 Gravbit 的 AI 对话服务，快来一起体验吧。")
-    inviteCreditText(signupBonusDisplay)?.let { append("通过我的链接注册，立得 $it 体验金（新用户限一次）。") }
+internal fun inviteShareText(strings: InterfaceStrings, url: String, signupBonusDisplay: String?): String = buildString {
+    append(strings.text(R.string.export_ui_invite_existing_text))
+    inviteCreditText(signupBonusDisplay)?.let { append(strings.text(R.string.export_ui_invite_share_credit, it)) }
     append('\n').append(url)
 }

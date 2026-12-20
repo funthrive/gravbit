@@ -186,6 +186,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.Role as SemanticRole
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -265,6 +266,7 @@ private data class DrawerMotion(
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelection?>) {
+    val strings = interfaceStrings()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -389,7 +391,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
     fun bulkPin() {
         val ids = selectedIds.toList()
         ids.forEach { AppChat.setPinned(it, true) }
-        GravitToast.show("已置顶")
+        GravitToast.show(strings.text(R.string.chat_pinned))
         selMode = false; selectedIds.clear()
         // R22：批量编辑完成→变更会话 push-chunk（platform）
         if (!cn.funthrive.gravbit.data.ByokStore.isByok && ids.isNotEmpty()) {
@@ -399,7 +401,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
     fun bulkDelete() {
         val n = selectedIds.size
         selectedIds.toList().forEach { AppChat.delete(it) }
-        GravitToast.show("已删除 " + n + " 组对话")
+        GravitToast.show(strings.text(R.string.chat_deleted_count, n))
         selMode = false; selectedIds.clear()
     }
 
@@ -567,10 +569,10 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
             }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = dismiss,
-                title = { Text("导入 DeepSeek 分享") },
+                title = { Text(strings.text(R.string.chat_share_import)) },
                 text = {
                     if (shareGuideVisible) {
-                        Text("1. 在 DeepSeek 客户端长按要分享的对话\n2. 点击「分享」\n3. 全选并复制链接")
+                        Text(strings.text(R.string.chat_share_import_steps))
                     } else {
                         OutlinedTextField(
                             value = shareLink,
@@ -590,7 +592,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text("正在读取分享…", style = MaterialTheme.typography.bodySmall)
+                                Text(strings.text(R.string.chat_share_in_progress), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -613,7 +615,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                         shareLink = ""
                                         selMode = false
                                         selectedIds.clear()
-                                        GravitToast.show(if (result.changed) "已导入并打开" else "已打开已有会话")
+                                        GravitToast.show(if (result.changed) strings.text(R.string.chat_share_imported) else strings.text(R.string.chat_share_import_open_existing))
                                         settleTo(0f)
                                     } catch (e: ShareImportException) {
                                         shareImportError = e.kind
@@ -627,10 +629,10 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                 }
                             }
                         },
-                    ) { Text(if (shareGuideVisible) "知道了" else "导入") }
+                    ) { Text(if (shareGuideVisible) strings.text(R.string.chat_got_it) else strings.text(R.string.chat_import)) }
                 },
                 dismissButton = if (shareGuideVisible) null else {
-                    { TextButton(enabled = !shareImportBusy, onClick = dismiss) { Text("取消") } }
+                    { TextButton(enabled = !shareImportBusy, onClick = dismiss) { Text(strings.text(R.string.ui_cancel)) } }
                 },
             )
         }
@@ -648,16 +650,16 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                     containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg(),
                 ) {
                     Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-                        Text(target.title ?: "新对话", style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
+                        Text(target.title ?: strings.text(R.string.chat_new_conversation), style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
                         SheetActionRow(
-                            label = if (target.pinned) "取消置顶" else "置顶",
+                            label = if (target.pinned) strings.text(R.string.chat_unpin) else strings.text(R.string.chat_pin),
                             icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcPin(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onSurface) },
                         ) {
                             AppChat.setPinned(target.id, !target.pinned)
                             longPressId = null
                         }
                         SheetActionRow(
-                            label = "重命名",
+                            label = strings.text(R.string.chat_rename),
                             icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcDoc(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onSurface) },
                         ) {
                             renameId = target.id
@@ -665,7 +667,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                             longPressId = null
                         }
                         SheetActionRow(
-                            label = "多选",
+                            label = strings.text(R.string.chat_multiple),
                             icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onSurface) },
                         ) {
                             selMode = true
@@ -674,7 +676,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                             longPressId = null
                         }  // Round 5：多选态=选择对话标题+日期分组头+平铺动作条
                         SheetActionRow(
-                            label = "删除",
+                            label = strings.text(R.string.ui_delete),
                             danger = true,
                             icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcTrash(Modifier.size(22.dp), color = MaterialTheme.colorScheme.error) },
                         ) {
@@ -690,13 +692,13 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
         if (renameId != null) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { renameId = null },
-                title = { Text("重命名会话") },
+                title = { Text(strings.text(R.string.chat_rename_conversation)) },
                 text = {
                     OutlinedTextField(
                         value = renameDraft,
                         onValueChange = { renameDraft = it.take(80) },
                         singleLine = true,
-                        placeholder = { Text("会话名称") },
+                        placeholder = { Text(strings.text(R.string.chat_conversation_title)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 },
@@ -705,10 +707,10 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                         val id = renameId
                         renameId = null
                         if (id != null) AppChat.rename(id, renameDraft)
-                    }) { Text("保存") }
+                    }) { Text(strings.text(R.string.chat_save)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { renameId = null }) { Text("取消") }
+                    TextButton(onClick = { renameId = null }) { Text(strings.text(R.string.ui_cancel)) }
                 },
             )
         }
@@ -753,7 +755,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                             SourcePanelState.clear()
                         },
                         modifier = Modifier.padding(top = 12.dp),
-                    ) { Text("打开原文") }
+                    ) { Text(strings.text(R.string.chat_open_source)) }
                 }
             }
         }
@@ -800,12 +802,12 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                 att.rev.intValue += 1
                                 if (batch.size > 20) GravitToast.show("长图已切为 " + batch.size + " 片，消耗较多额度", 2200)
                             } else {
-                                att.state = "failed"; att.error = err ?: "上传失败"
+                                att.state = "failed"; att.error = err ?: strings.text(R.string.chat_attachment_upload_failed)
                                 att.rev.intValue += 1
                             }
                         } catch (e: Exception) {
                             att.state = "failed"
-                            att.error = e.message ?: "上传失败"
+                            att.error = e.message ?: strings.text(R.string.chat_attachment_upload_failed)
                             att.rev.intValue += 1
                         }
                     }
@@ -838,7 +840,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                "修改输入",
+                                strings.text(R.string.chat_edit_input),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                                 modifier = Modifier.weight(1f),
@@ -849,7 +851,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                 contentAlignment = Alignment.Center,
                             ) {
                                 IconButton(onClick = { MsgMenuRequest.clear() }, modifier = Modifier.size(30.dp)) {
-                                    Icon(Icons.Filled.Close, contentDescription = "关闭", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_close), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -869,7 +871,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                         Text(
                                             when (att.state) {
                                                 "ready" -> "✓ " + att.name.take(12)
-                                                "failed" -> "✗ " + (att.error.ifBlank { "失败" }).take(12)
+                                                "failed" -> "✗ " + (att.error.ifBlank { strings.text(R.string.chat_attachment_failure) }).take(12)
                                                 else -> "↑ " + att.name.take(12)
                                             },
                                             style = MaterialTheme.typography.labelSmall,
@@ -901,19 +903,19 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            CapsuleToggle("深度思考", SettingsStore.thinking, {
+                            CapsuleToggle(strings.text(R.string.chat_reasoning), SettingsStore.thinking, {
                                 Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Thinking, contentDescription = null, modifier = Modifier.size(16.dp))
                             }) {
                                 SettingsStore.updateThinking(!SettingsStore.thinking)
                             }
-                            CapsuleToggle("联网搜索", SettingsStore.search, {
+                            CapsuleToggle(strings.text(R.string.chat_web_search), SettingsStore.search, {
                                 Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Globe, contentDescription = null, modifier = Modifier.size(16.dp))
                             }) {
                                 SettingsStore.updateSearch(!SettingsStore.search)
                             }
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { BlockSelectState.close(); editPicker.launch("image/*") }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Filled.Add, contentDescription = "添加图片", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.Add, contentDescription = strings.text(R.string.chat_add_images), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                             }
                             Surface(
                                 shape = CircleShape,
@@ -931,7 +933,7 @@ internal fun ChatScreen(shareMessageSelection: MutableState<ShareMessageSelectio
                                 }) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = "发送",
+                                        contentDescription = strings.text(R.string.chat_send),
                                         tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -986,6 +988,7 @@ private fun HomeContent(
     shareMessageSelection: MutableState<ShareMessageSelection?>,
     onMessageViewportPositioned: (Rect) -> Unit,
 ) {
+    val strings = interfaceStrings()
     val session = AppChat.activeSession()
     val streamingMessageId = session?.takeIf { AppChat.streamingId == it.id }?.messages?.lastOrNull()
         ?.takeIf { it.role == Role.ASSISTANT && it.status == MsgStatus.WIP }?.id
@@ -1047,10 +1050,10 @@ private fun HomeContent(
             if (activeShareGroups != null) {
                 val allSelected = shareGroups.isNotEmpty() && activeShareGroups.size == shareGroups.size
                 TopAppBar(
-                    title = { Text("选择要分享的问答", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(strings.text(R.string.chat_share_choose_turns), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         IconButton(onClick = { shareSelection = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "取消选择")
+                            Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_share_cancel_selection))
                         }
                     },
                     actions = {
@@ -1059,7 +1062,7 @@ private fun HomeContent(
                             onClick = {
                                 shareSelection = shareSelection?.copy(groupIds = if (allSelected) emptySet() else shareGroups.keys)
                             },
-                        ) { Text(if (allSelected) "取消全选" else "全选") }
+                        ) { Text(if (allSelected) strings.text(R.string.chat_deselect_all) else strings.text(R.string.chat_select_all)) }
                     },
                 )
             } else {
@@ -1067,12 +1070,12 @@ private fun HomeContent(
                 ChatTopBar(
                     onMenu = onMenu,
                     onNew = { AppChat.enterNewChat() },
-                    menuLabel = if (dockedSidebarVisible) "收起对话记录" else "展开对话记录",
+                    menuLabel = if (dockedSidebarVisible) strings.text(R.string.chat_drawer_collapse) else strings.text(R.string.chat_drawer_expand),
                     showNewAction = !dockedSidebarVisible,
                     title = {
                         if (showTabletTitle) {
                             Text(
-                                session?.title ?: "新对话",
+                                session?.title ?: strings.text(R.string.chat_new_conversation),
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1148,7 +1151,7 @@ private fun HomeContent(
             } else {
                 if (cn.funthrive.gravbit.data.ByokStore.isByok && AppChat.streamingId != null) {
                     Text(
-                        "自带 Key 模式生成中：请保持前台；切后台或断开本机连接可能中断。",
+                        strings.text(R.string.chat_byok_stay_foreground),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
@@ -1165,16 +1168,17 @@ private fun HomeContent(
 
 @Composable
 private fun ShareMessageSelectionBar(selectedCount: Int, onPreview: () -> Unit) {
+    val strings = interfaceStrings()
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
         Row(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("已选 $selectedCount 组", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(strings.text(R.string.chat_selected_count, selectedCount), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Button(onClick = onPreview, enabled = selectedCount > 0) {
                 cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("预览分享")
+                Text(strings.text(R.string.chat_share_preview))
             }
         }
     }
@@ -1184,6 +1188,11 @@ private fun ShareMessageSelectionBar(selectedCount: Int, onPreview: () -> Unit) 
 
 @Composable
 private fun ErrorBanner(code: String, message: String, onDismiss: () -> Unit) {
+    val strings = interfaceStrings()
+    val english = interfaceIsEnglish()
+    val byokIssue = if (code.startsWith("BYOK_")) {
+        cn.funthrive.gravbit.data.ByokIssue.entries.firstOrNull { "BYOK_" + it.name == code }
+    } else null
     Surface(
         color = if (code == "INSUFFICIENT_BALANCE") {
             MaterialTheme.colorScheme.primaryContainer
@@ -1197,7 +1206,10 @@ private fun ErrorBanner(code: String, message: String, onDismiss: () -> Unit) {
     ) {
         Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                when (code) {
+                byokIssue?.guidance(english) ?: if (cn.funthrive.gravbit.data.ByokStore.isByok &&
+                    code in setOf("PROVIDER_FAILURE", "STREAM_ERROR")) {
+                    cn.funthrive.gravbit.data.byokProviderFailure(500).localized(english)
+                } else when (code) {
                     "INSUFFICIENT_BALANCE" -> "余额不足，请充值"
                     "RATE_LIMITED" -> message.ifBlank { "操作过于频繁，请稍后再试" }
                     else -> message.ifBlank { "出错了，请稍后重试" }
@@ -1210,14 +1222,18 @@ private fun ErrorBanner(code: String, message: String, onDismiss: () -> Unit) {
                 },
                 modifier = Modifier.weight(1f),
             )
-            if (code == "INSUFFICIENT_BALANCE") {
+            if (byokIssue == cn.funthrive.gravbit.data.ByokIssue.AUTH) {
+                TextButton(onClick = { onDismiss(); Session.navigate(Screen.Settings) }) {
+                    Text(if (english) "Settings" else "设置")
+                }
+            } else if (code == "INSUFFICIENT_BALANCE") {
                 TextButton(onClick = {
                     onDismiss()
                     Session.navigate(Screen.Account)
-                }) { Text("去充值") }
+                }) { Text(strings.text(R.string.chat_top_up)) }
             } else {
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_close), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -1253,13 +1269,14 @@ private fun BusyNotice(
     onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val strings = interfaceStrings()
     val uri = LocalUriHandler.current
     val dark = cn.funthrive.gravbit.ui.theme.LocalGravbitDark.current
     val tone = notice?.color ?: "gray"
     val dismissible = notice?.closePill == true
     val (bg, fg) = cn.funthrive.gravbit.ui.theme.gravbitBusyPalette(tone)
     val text = when {
-        message.isBlank() -> "服务器繁忙，请稍后再试"
+        message.isBlank() -> strings.text(R.string.chat_server_busy)
         code == "RATE_LIMITED" && !message.contains("频繁") -> "请求过于频繁，请稍后再试"
         else -> message
     }
@@ -1305,7 +1322,7 @@ private fun BusyNotice(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "关闭",
+                        strings.text(R.string.chat_close),
                         fontSize = 12.sp,
                         lineHeight = 12.sp,
                         color = fg,
@@ -1321,12 +1338,13 @@ private fun BusyNotice(
 
 @Composable
 private fun AutoReadButton() {
+    val strings = interfaceStrings()
     val enabled = cn.funthrive.gravbit.data.AutoRead.enabled
     // R16-5①：斜线动态消失/出现（滑出+淡出，非静态切换）
     val slash by animateFloatAsState(if (enabled) 0f else 1f, tween(220), label = "autoReadSlash")
     IconButton(onClick = {
         cn.funthrive.gravbit.data.AutoRead.enabled = !enabled
-        GravitToast.show(if (!enabled) "已开启自动朗读" else "已关闭自动朗读", 1500)
+        GravitToast.show(if (!enabled) strings.text(R.string.chat_auto_read_on) else strings.text(R.string.chat_auto_read_off), 1500)
     }) {
         // R28（令 #031-B）：朗读进行中=绿色三竖条动画；结束后回静态喇叭（含斜线态）
         if (TtsState.speaking) {
@@ -1345,6 +1363,7 @@ private fun AutoReadButton() {
 
 @Composable
 private fun RefreshIndicator(progress: Float, refreshing: Boolean) {
+    val strings = interfaceStrings()
     val ringColor = MaterialTheme.colorScheme.primary
     Surface(
         shape = CircleShape,
@@ -1352,7 +1371,7 @@ private fun RefreshIndicator(progress: Float, refreshing: Boolean) {
         shadowElevation = 3.dp,
         tonalElevation = 0.dp,
         modifier = Modifier.size(36.dp).semantics {
-            if (refreshing) contentDescription = "正在刷新"
+            if (refreshing) contentDescription = strings.text(R.string.chat_refreshing)
         },
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1417,6 +1436,7 @@ private fun SessionsDrawer(
     onExitSelect: () -> Unit, onBulkPin: () -> Unit, onBulkDelete: () -> Unit, onBulkShare: () -> Unit,
     onShareImport: () -> Unit,
 ) {
+    val strings = interfaceStrings()
     // Round 3 抽屉定案：搜索改整页入口（官方=非侧栏内嵌）；列表=置顶优先+更新时间（AppChat.sortSessions）
     // #240：targetSdk 35 强制 edge-to-edge——抽屉整页需自行避让状态栏/导航栏，搜索框与状态栏保持 12dp 舒适间距
     Column(
@@ -1438,7 +1458,7 @@ private fun SessionsDrawer(
                 OutlinedButton(onClick = onNew, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("开启新对话")
+                    Text(strings.text(R.string.chat_start_conversation))
                 }
             }
         }
@@ -1452,7 +1472,7 @@ private fun SessionsDrawer(
                 Box(
                     Modifier.size(36.dp).clip(CircleShape)
                         .clickable { onShareImport() }
-                        .semantics { contentDescription = "导入 DeepSeek 分享" },
+                        .semantics { contentDescription = strings.text(R.string.chat_share_import) },
                     contentAlignment = Alignment.Center,
                 ) {
                     cn.funthrive.gravbit.ui.icons.IconLine.IcLink(
@@ -1463,7 +1483,7 @@ private fun SessionsDrawer(
                 Box(
                     Modifier.size(36.dp).clip(CircleShape)
                         .clickable { onEnterSelect() }
-                        .semantics { contentDescription = "多选" },
+                        .semantics { contentDescription = strings.text(R.string.chat_multiple) },
                     contentAlignment = Alignment.Center,
                 ) {
                     cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(
@@ -1479,13 +1499,13 @@ private fun SessionsDrawer(
         fun bucket(ts: Long): String {
             val d = ((nowT - ts + dayMs / 2) / dayMs).toLong()
             return when {
-                d <= 0L -> "今天"
-                d == 1L -> "昨天"
-                d <= 7L -> "7 天内"
-                else -> "更早"
+                d <= 0L -> strings.text(R.string.chat_history_today)
+                d == 1L -> strings.text(R.string.chat_history_yesterday)
+                d <= 7L -> strings.text(R.string.chat_history_week)
+                else -> strings.text(R.string.chat_history_earlier)
             }
         }
-        val order = listOf("今天", "昨天", "7 天内", "更早")
+        val order = listOf(strings.text(R.string.chat_history_today), strings.text(R.string.chat_history_yesterday), strings.text(R.string.chat_history_week), strings.text(R.string.chat_history_earlier))
         val sessions = AppChat.sessions
         val grouped = remember(sessions, nowT / 60_000L) {
             sessions.groupBy { bucket(Archive.parseIso(it.updatedAt)) }
@@ -1640,7 +1660,7 @@ private fun SessionsDrawer(
                             Box(
                                 Modifier.size(30.dp).clip(CircleShape)
                                     .clickable { onSelectAll() }
-                                    .semantics { contentDescription = if (allSelected) "取消全选" else "全选" },
+                                    .semantics { contentDescription = if (allSelected) strings.text(R.string.chat_deselect_all) else strings.text(R.string.chat_select_all) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(
@@ -1653,7 +1673,7 @@ private fun SessionsDrawer(
                                     .clickable { onExitSelect() },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.Close, contentDescription = "退出多选", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_exit_selection), modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1744,10 +1764,10 @@ private fun SessionsDrawer(
                         modifier = Modifier.weight(1f),
                     ) {
                         if (s.pinned) {
-                            Icon(Icons.Filled.Star, contentDescription = "已置顶", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Filled.Star, contentDescription = strings.text(R.string.chat_pinned), modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(5.dp))
                         }
-                        ChatHistoryTitle(s.title ?: "新对话", Modifier.weight(1f))
+                        ChatHistoryTitle(s.title ?: strings.text(R.string.chat_new_conversation), Modifier.weight(1f))
                         androidx.compose.animation.AnimatedVisibility(
                             visible = !selMode,
                             enter = fadeIn(tween(140)),
@@ -1768,7 +1788,7 @@ private fun SessionsDrawer(
             }
             if (sessions.isEmpty()) item(contentType = "empty") {
                 Text(
-                    "还没有对话",
+                    strings.text(R.string.chat_empty_history),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
@@ -1792,7 +1812,6 @@ private fun SessionsDrawer(
         }
         // 固定高度底栏：多选动作条出现/消失时不再推动头像/账户/BYOK 行。
         Box(Modifier.fillMaxWidth().height(60.dp)) {
-        // 底部头像行（UPDATE-UX 红点挂头像右上角）：透明版 mark，深浅自动切；点击进账户页
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1803,45 +1822,18 @@ private fun SessionsDrawer(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clickable {
-                    if (cn.funthrive.gravbit.net.Updater.showRedDot) cn.funthrive.gravbit.ui.UpdaterPrompt.show()
-                    else onAccount()
-                },
+                .clickable(onClick = onAccount),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                val av = cn.funthrive.gravbit.net.AvatarCache.avatar
-                if (av != null) {
-                    Image(
-                        bitmap = av.asImageBitmap(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape),
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(R.drawable.brand_mark),
-                        contentDescription = null,
-                        colorFilter = brandDarkTint(),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-                if (cn.funthrive.gravbit.net.Updater.showRedDot) {
-                    // 红点：直径 8dp、头像右上角（UPDATE-UX §2）
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(8.dp)
-                            .background(MaterialTheme.colorScheme.error, CircleShape)
-                    )
-                }
-            }
-            // 属主定案：头像+昵称便于核对账户身份；BYOK 无账号显示模式名
+            Image(
+                painter = painterResource(R.drawable.brand_mark),
+                contentDescription = null,
+                colorFilter = brandDarkTint(),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(32.dp),
+            )
             Text(
-                if (cn.funthrive.gravbit.data.ByokStore.isByok) "自带 Key 模式" else Session.displayName,
+                strings.text(R.string.chat_byok_mode),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1850,7 +1842,7 @@ private fun SessionsDrawer(
         }
         IconButton(
             onClick = { Session.navigate(Screen.Settings) },
-            modifier = Modifier.size(40.dp).semantics { contentDescription = "设置" },
+            modifier = Modifier.size(40.dp).semantics { contentDescription = strings.text(R.string.ui_settings) },
         ) {
             Icon(
                 Icons.Filled.Settings,
@@ -1880,7 +1872,7 @@ private fun SessionsDrawer(
             ) {
                 BarAction(
                     Modifier.weight(1f),
-                    "置顶",
+                    strings.text(R.string.chat_pin),
                     { cn.funthrive.gravbit.ui.icons.IconLine.IcPin(Modifier.size(20.dp), color = if (selected.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface) },
                     selected.isNotEmpty(),
                     MaterialTheme.colorScheme.onSurface,
@@ -1888,7 +1880,7 @@ private fun SessionsDrawer(
                 Box(Modifier.width(0.6.dp).height(22.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
                 BarAction(
                     Modifier.weight(1f),
-                    "分享",
+                    strings.text(R.string.chat_share),
                     { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(20.dp), color = if (selected.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface) },
                     selected.isNotEmpty(),
                     MaterialTheme.colorScheme.onSurface,
@@ -1896,7 +1888,7 @@ private fun SessionsDrawer(
                 Box(Modifier.width(0.6.dp).height(22.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)))
                 BarAction(
                     Modifier.weight(1f),
-                    "删除",
+                    strings.text(R.string.ui_delete),
                     { cn.funthrive.gravbit.ui.icons.IconLine.IcTrash(Modifier.size(20.dp), color = if (selected.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.error) },
                     selected.isNotEmpty(),
                     MaterialTheme.colorScheme.error,
@@ -1919,6 +1911,7 @@ private fun MessageList(
     onEnterShareMode: (Long) -> Unit,
     onToggleShareGroup: (Long) -> Unit,
 ) {
+    val strings = interfaceStrings()
     // #137 F4：订阅会话整表替换信号（409 恢复），不依赖外层 sessions 交换间接触发。
     val sessionRevision = session.revision
     // 列表快照：消息可能由 IO 协程增删（发送/停止/重新生成/409 恢复），
@@ -1952,6 +1945,13 @@ private fun MessageList(
     val blockCache = remember(session.id) { ReplyBlockCache() }
     val layoutMemo = remember(session, thoughtStyle, responseStyle, citeNumbers) { ReplyLayoutMemo() }
     val menuTarget = MsgMenuRequest.target
+    var following by rememberSaveable(session.id) { mutableStateOf(true) }
+    var lastRequestedReply by rememberSaveable(session.id) { mutableStateOf<Long?>(null) }
+    var pausedReply by rememberSaveable(session.id) { mutableStateOf<Long?>(null) }
+    // Do not replace a live, tall row under the reader with multiple lazy rows or silently
+    // remove its thought pane. Let the next explicit return to the tail settle that transition.
+    val readingReply = pausedReply?.takeIf { !following && it == messages.lastOrNull()?.id }
+    val layoutStream = streamingMessageId ?: readingReply
     val keepWholeReply = (menuTarget?.id?.takeIf { MsgMenuRequest.blocks?.let { it !is LazySelectionText } == true }
         ?: BlockSelectState.wholeDocumentMessageId).takeIf { it != streamingMessageId }
     val parentUsers = remember(session, sessionRevision, messages) {
@@ -1959,38 +1959,39 @@ private fun MessageList(
     }
     // For long histories, lay out the latest turns first and keep the visible row when prepending.
     val lastDeferredId = remember(session.id) { messages.getOrNull(messages.size - 5)?.id }
-    var historyReady by remember(session.id) { mutableStateOf(lastDeferredId == null) }
+    var historyReady by rememberSaveable(session.id) { mutableStateOf(lastDeferredId == null) }
     val recentStart = if (historyReady || lastDeferredId == null) 0
         else messages.indexOfFirst { it.id == lastDeferredId } + 1
     val olderMessages = messages.subList(0, recentStart)
     val recentMessages = messages.subList(recentStart, messages.size)
-    val rows by remember(sessionRevision, recentMessages, parentUsers, streamingMessageId, keepWholeReply, variants, layoutMemo, blockCache) {
+    val rows by remember(sessionRevision, recentMessages, parentUsers, layoutStream, keepWholeReply, variants, layoutMemo, blockCache) {
         // Watch historical revisions without making each update of the live reply rebuild the list.
         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.referentialEqualityPolicy()) {
-            conversationRows(recentMessages, parentUsers, streamingMessageId, keepWholeReply, variants, thoughtStyle, responseStyle, citeNumbers, blockCache, layoutMemo)
+            conversationRows(recentMessages, parentUsers, layoutStream, keepWholeReply, variants, thoughtStyle, responseStyle, citeNumbers, blockCache, layoutMemo)
         }
     }
-    val thinkingStates = remember(session.id) { mutableMapOf<Long, MutableMap<Int, ThinkingState>>() }
+    val thinkingStates = rememberSaveable(session.id, saver = ThinkingPositions) {
+        mutableMapOf<Long, MutableMap<Int, ThinkingState>>()
+    }
     LaunchedEffect(messages) {
         if (thinkingStates.isNotEmpty()) {
             thinkingStates.keys.retainAll(messages.mapTo(mutableSetOf()) { it.id })
         }
     }
-    val lastRowIndex by rememberUpdatedState(rows.lastIndex)
     // 打开会话时直接从末条起排，避免首帧从顶部再跳到底部
-    val listState = remember(session.id) {
-        androidx.compose.foundation.lazy.LazyListState(
+    val listState = rememberSaveable(session.id, saver = LazyListState.Saver) {
+        LazyListState(
             firstVisibleItemIndex = rows.lastIndex.coerceAtLeast(0),
             firstVisibleItemScrollOffset = 0,
         )
     }
     val latestMessages by rememberUpdatedState(messages)
     val latestParentUsers by rememberUpdatedState(parentUsers)
-    LaunchedEffect(sessionRevision, olderMessages, streamingMessageId, keepWholeReply, variants, layoutMemo, blockCache) {
+    LaunchedEffect(sessionRevision, olderMessages, layoutStream, keepWholeReply, variants, layoutMemo, blockCache) {
         if (olderMessages.isEmpty()) return@LaunchedEffect
         withFrameNanos { }
         val prepared = ReplyLayoutMemo.prepareHistory(
-            olderMessages, latestParentUsers, streamingMessageId, keepWholeReply,
+            olderMessages, latestParentUsers, layoutStream, keepWholeReply,
             variants, thoughtStyle, responseStyle, citeNumbers, blockCache,
         )
         snapshotFlow { !listState.isScrollInProgress && !BlockSelectState.dragging }.first { it }
@@ -2000,21 +2001,30 @@ private fun MessageList(
         val allMessages = latestMessages
         layoutMemo.merge(prepared)
         val fullRows = conversationRows(
-            allMessages, latestParentUsers, streamingMessageId, keepWholeReply,
+            allMessages, latestParentUsers, layoutStream, keepWholeReply,
             variants, thoughtStyle, responseStyle, citeNumbers, blockCache, layoutMemo,
         )
         val anchorIndex = fullRows.indexOfFirst { it.key == anchor?.key }
         historyReady = true
         if (anchorIndex >= 0) listState.requestScrollToItem(anchorIndex, scrollOffset)
     }
-    val listDensity = LocalDensity.current
-    var following by remember(session.id) { mutableStateOf(true) }
-    var latestRequest by remember(session.id) { mutableIntStateOf(1) }
-    var handledRequest by remember(session.id) { mutableIntStateOf(0) }
-    var lastRequestedReply by remember(session.id) { mutableStateOf<Long?>(null) }
+    val touch = remember(listState) { TailTouch() }
+    val readingWidth = rememberSaveable(session.id, saver = ReadingWidthViewport.Saver) { ReadingWidthViewport() }
+    androidx.compose.runtime.SideEffect {
+        readingWidth.capture = {
+            readingReply?.takeIf { rows.getOrNull(listState.firstVisibleItemIndex)?.message?.id == it }
+                ?.let(readingWidth::point)
+        }
+    }
+    RestoreReadingWidth(readingWidth, listState, readingReply, touch)
+    fun pauseReading() {
+        following = false
+        if (streamingMessageId != null) pausedReply = streamingMessageId
+    }
     val goToLatest = {
+        thinkingStates[streamingMessageId ?: readingReply]?.values?.forEach { it.following = true }
+        pausedReply = null
         following = true
-        latestRequest += 1
     }
     LaunchedEffect(streamingMessageId) {
         if (streamingMessageId != null && lastRequestedReply != streamingMessageId) {
@@ -2022,88 +2032,24 @@ private fun MessageList(
             goToLatest()
         }
     }
-    fun tailDistance(): Float {
-        val last = lastRowIndex
-        if (last < 0 || !listState.canScrollForward) return 0f
-        val info = listState.layoutInfo
-        val item = info.visibleItemsInfo.lastOrNull { it.index == last } ?: return Float.POSITIVE_INFINITY
-        return (item.offset + item.size + info.afterContentPadding - info.viewportEndOffset).toFloat()
+    // A long press can start a selection without any scroll delta. Hold its original rendering
+    // through the final block-stop just as we would for a manual upward gesture.
+    val inspectingReply = streamingMessageId != null &&
+        (menuTarget?.id == streamingMessageId || BlockSelectState.msgId == streamingMessageId)
+    LaunchedEffect(inspectingReply, streamingMessageId) {
+        if (inspectingReply) pauseReading()
     }
-    val hasOlderHistory by rememberUpdatedState(recentStart > 0)
-    val readingScroll = remember(listState, listDensity) {
-        val resumeDistance = with(listDensity) { 24.dp.toPx() }
-        object : NestedScrollConnection {
-            private var returningToLatest = false
-            private var previousIndex = 0
-            private var previousOffset = 0
-
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    previousIndex = listState.firstVisibleItemIndex
-                    previousOffset = listState.firstVisibleItemScrollOffset
-                    if (available.y > 0f) {
-                        returningToLatest = false
-                        if (listState.canScrollBackward || hasOlderHistory) following = false
-                    }
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    val outerMovedTowardEnd = listState.firstVisibleItemIndex > previousIndex ||
-                        (listState.firstVisibleItemIndex == previousIndex && listState.firstVisibleItemScrollOffset > previousOffset)
-                    if ((consumed.y < 0f && outerMovedTowardEnd) || (available.y < 0f && !listState.canScrollForward)) {
-                        returningToLatest = true
-                        if (tailDistance() <= resumeDistance) following = true
-                    }
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (returningToLatest && tailDistance() <= resumeDistance) following = true
-                returningToLatest = false
-                return Velocity.Zero
-            }
-        }
+    val readingScroll = rememberReadingScroll(
+        listState, moreHistory = recentStart > 0, onRead = ::pauseReading, onReturn = goToLatest,
+    )
+    FollowMeasuredTail(listState, thinking = false) {
+        following && !touch.pressed && !BlockSelectState.dragging &&
+            BlockSelectState.msgId == null && MsgMenuRequest.target == null && selectedGroups == null
     }
-    val isGenerating by rememberUpdatedState(streaming)
-    LaunchedEffect(following, latestRequest, listDensity, streaming) {
-        if (!following) return@LaunchedEffect
-        val motion = TailScrollMotion(listDensity.density)
-        val motionScale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
-        if (handledRequest != latestRequest) {
-            handledRequest = latestRequest
-            withFrameNanos { }
-            val layout = listState.layoutInfo
-            if (following && lastRowIndex >= 0 && tailDistance() > layout.viewportSize.height) {
-                listState.scrollToItem(lastRowIndex)
-                // A live response occupies a single row that can be taller than the viewport.
-                val inLastRow = tailDistance()
-                if (following && inLastRow.isFinite() && inLastRow > 0f) listState.scrollBy(inLastRow)
-            }
-        }
-        while (following) {
-            if (tailDistance() < 1f) {
-                if (!isGenerating) break
-                snapshotFlow { !following || !isGenerating || tailDistance() >= 1f }.first { it }
-                motion.reset()
-                continue
-            }
-            val now = withFrameNanos { it }
-            if (!following) break
-            val remaining = tailDistance()
-            if (remaining < 1f) continue
-            if (motionScale == 0f && !remaining.isFinite()) {
-                listState.scrollToItem(lastRowIndex)
-                continue
-            }
-            val step = if (motionScale == 0f) remaining else motion.step(remaining, now)
-            if (step != 0f) listState.scrollBy(step)
-        }
-    }
-    val showCapsule = listState.canScrollForward && !following
+    val waitingInsideThought = readingReply?.let { id ->
+        thinkingStates[id]?.values?.any { !it.following && it.scroll.canScrollForward }
+    } == true
+    val showCapsule = !following && (listState.canScrollForward || waitingInsideThought)
     Box(modifier) {
         // #248：选态下滚动开始→自动隐藏菜单（选区保持，140/110ms 同款动画由 visible 驱动）
         LaunchedEffect(listState) {
@@ -2113,7 +2059,8 @@ private fun MessageList(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().nestedScroll(readingScroll),
+            modifier = Modifier.fillMaxSize().readingWidthViewport(readingWidth)
+                .observeTailTouch(touch).nestedScroll(readingScroll),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         ) {
             itemsIndexed(
@@ -2145,7 +2092,11 @@ private fun MessageList(
                                 },
                                 sharing = sharing,
                                 onShare = groupId?.let { id -> { onEnterShareMode(id) } },
-                                onReadingLayoutChange = { following = false },
+                                onReadingLayoutChange = ::pauseReading,
+                                keepThoughtOpen = m.id == readingReply,
+                                onThinkingReturn = {
+                                    if (m.id == readingReply && listState.tailGap() < 1f) goToLatest()
+                                },
                             )
                             if (sharing) {
                                 Box(Modifier.matchParentSize().pointerInput(groupId) {
@@ -2163,7 +2114,7 @@ private fun MessageList(
                         if (showCheckbox) Box(Modifier.matchParentSize()) {
                             ShareMessageCheckbox(
                                 checked = groupId in selectedGroups.orEmpty(),
-                                label = if (m.role == Role.USER) "提问所属问答组" else "回答所属问答组",
+                                label = if (m.role == Role.USER) strings.text(R.string.chat_question_group) else strings.text(R.string.chat_answer_group),
                                 onToggle = { onToggleShareGroup(groupId) },
                                 modifier = Modifier.align(Alignment.TopStart).offset {
                                     val layout = listState.layoutInfo
@@ -2196,7 +2147,7 @@ private fun MessageList(
                     .size(44.dp)
                     .clip(CircleShape)
                     .clickable(onClick = goToLatest)
-                    .semantics { contentDescription = "回到最新消息" },
+                    .semantics { contentDescription = strings.text(R.string.chat_latest) },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     cn.funthrive.gravbit.ui.icons.IconLine.IcChevronLeft(
@@ -2257,7 +2208,10 @@ private fun MessageRow(
     sharing: Boolean,
     onShare: (() -> Unit)?,
     onReadingLayoutChange: () -> Unit = {},
+    keepThoughtOpen: Boolean = false,
+    onThinkingReturn: () -> Unit = {},
 ) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -2279,7 +2233,7 @@ private fun MessageRow(
                         SentAttachmentTile(im) {
                             when {
                                 im.splitSource?.canOpenParts == false ->
-                                    GravitToast.show("该附件已用于会话分析，暂不支持下载", 2600)
+                                    GravitToast.show(strings.text(R.string.chat_attachment_analysis_only), 2600)
                                 parts.size > 1 -> partsToOpen = parts
                                 else -> scope.launch { downloadAndOpen(context, im) }
                             }
@@ -2305,7 +2259,7 @@ private fun MessageRow(
             partsToOpen?.let { parts ->
                 AlertDialog(
                     onDismissRequest = { partsToOpen = null },
-                    title = { Text("查看 PDF 分片") },
+                    title = { Text(strings.text(R.string.chat_pdf_parts)) },
                     text = {
                         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                             parts.forEachIndexed { index, part ->
@@ -2318,12 +2272,12 @@ private fun MessageRow(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text("第 ${index + 1} 部分")
+                                    Text(strings.text(R.string.chat_pdf_part, index + 1))
                                 }
                             }
                         }
                     },
-                    confirmButton = { TextButton(onClick = { partsToOpen = null }) { Text("关闭") } },
+                    confirmButton = { TextButton(onClick = { partsToOpen = null }) { Text(strings.text(R.string.chat_close)) } },
                 )
             }
             // R9-5(f_002)：用户气泡浅蓝 tint；R9-4 变体分支切换
@@ -2546,10 +2500,16 @@ private fun MessageRow(
                                 state = sectionState,
                                 disclosure = if (idx == thinking.firstIndex) sectionState else thinkingState(thinking.firstIndex),
                                 heading = thinking.takeIf { idx == it.firstIndex },
-                                defaultOpen = generating || m.stopRequested,
+                                defaultOpen = generating || m.stopRequested || keepThoughtOpen,
                                 streaming = tailStreaming,
                                 selectableBlocks = selectableBlocks,
                                 onReadingLayoutChange = onReadingLayoutChange,
+                                onThoughtDisclosure = { opening ->
+                                    // Closing the live thought is not an upward reading gesture.
+                                    // Opening an archived thought, or one above a live answer, is.
+                                    if (!streaming || (opening && !tailStreaming)) onReadingLayoutChange()
+                                },
+                                onThinkingReturn = onThinkingReturn,
                                 sectionSelectionOffsets = section?.selectionOffsets,
                                 selectionBinding = if (!sharing && selectableBlocks > 0) {
                                     TextSelectionBinding(m.id, selectionPlan.startFor(idx))
@@ -2628,7 +2588,7 @@ private fun MessageRow(
             }
             if (streaming && m.status == MsgStatus.WIP && AppChat.recoveringAnswer) {
                 Text(
-                    "正在同步回答",
+                    strings.text(R.string.chat_syncing_answer),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -2638,7 +2598,7 @@ private fun MessageRow(
             }
             if (!streaming && m.status == MsgStatus.INCOMPLETE) {
                 Text(
-                    if (m.stopRequested) "已停止" else "回答未完成",
+                    if (m.stopRequested) strings.text(R.string.chat_stopped) else strings.text(R.string.chat_incomplete),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -2646,7 +2606,7 @@ private fun MessageRow(
             }
             // #124：每条 assistant 消息尾部 AI 生成标识（流式/停止/重新生成后均保留）
             Text(
-                "内容由 AI 生成，仅供参考",
+                strings.text(R.string.chat_ai_note),
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
@@ -2657,12 +2617,12 @@ private fun MessageRow(
             if (!sharing && !streaming && isLast) {
                 // R9-3(f_002)：复制/赞/踩/朗读/分享 左排，重新生成居最右大间隔分离
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ActionIcon("复制", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                    ActionIcon(strings.text(R.string.chat_copy), { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
                         clipboard.setText(AnnotatedString(ChatSanitize.sanitize(Archive.replyText(m))))
-                        GravitToast.show("已复制")
+                        GravitToast.show(strings.text(R.string.chat_copied))
                     }
                     // 属主令：赞/踩移除（图标+toast 全删）
-                    ActionIcon("朗读", {
+                    ActionIcon(strings.text(R.string.chat_read_aloud), {
                         if (TtsState.speaking) {
                             cn.funthrive.gravbit.ui.icons.IconLine.IcVoiceBars(Modifier.size(18.dp))
                         } else {
@@ -2676,12 +2636,12 @@ private fun MessageRow(
                         }
                     }
                     if (onShare != null) {
-                        ActionIcon("分享", { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(17.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = onShare)
+                        ActionIcon(strings.text(R.string.chat_share), { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(17.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = onShare)
                     }
                     Spacer(Modifier.weight(1f))
                     val canRegen = m.status == MsgStatus.FINISHED || m.status == MsgStatus.INCOMPLETE || m.status == MsgStatus.FAILED
                     if (canRegen) {
-                        ActionIcon("重新生成", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }, size = 36.dp) {
+                        ActionIcon(strings.text(R.string.chat_regenerate), { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }, size = 36.dp) {
                             // R9-3 替换语义：regenerate=移除原回答+原位重生成（R16-2：不新增用户气泡/不二次发送）
                             AppChat.regenerate(m.id, SettingsStore.model, SettingsStore.thinking, SettingsStore.search)
                         }
@@ -2692,11 +2652,41 @@ private fun MessageRow(
     }
 }
 
-private class ThinkingState {
+private class ThinkingState(index: Int = 0, offset: Int = 0) {
     var manualOpen by mutableStateOf<Boolean?>(null)
     var following by mutableStateOf(true)
-    val scroll by lazy(LazyThreadSafetyMode.NONE) { LazyListState() }
+    val scroll by lazy(LazyThreadSafetyMode.NONE) { LazyListState(index, offset) }
 }
+
+// Only position and disclosure metadata, never message contents. Bound the saved state even for
+// sessions containing thousands of old thoughts. Restore the inner reader as well as the transcript.
+private val ThinkingPositions = androidx.compose.runtime.saveable.listSaver<
+    MutableMap<Long, MutableMap<Int, ThinkingState>>, Long,
+>(
+    save = { states ->
+        states.entries.toList().takeLast(16).flatMap { (id, fragments) ->
+            fragments.entries.toList().takeLast(8).flatMap { (fragment, state) ->
+                listOf(
+                    id, fragment.toLong(),
+                    when (state.manualOpen) { true -> 1L; false -> 0L; null -> -1L },
+                    if (state.following) 1L else 0L,
+                    state.scroll.firstVisibleItemIndex.toLong(),
+                    state.scroll.firstVisibleItemScrollOffset.toLong(),
+                )
+            }
+        }
+    },
+    restore = { values ->
+        val restored = mutableMapOf<Long, MutableMap<Int, ThinkingState>>()
+        values.chunked(6).forEach { row ->
+            val state = ThinkingState(row[4].toInt(), row[5].toInt())
+            state.manualOpen = when (row[2]) { 1L -> true; 0L -> false; else -> null }
+            state.following = row[3] == 1L
+            restored.getOrPut(row[0]) { mutableMapOf() }[row[1].toInt()] = state
+        }
+        restored
+    },
+)
 
 @Composable
 private fun ThinkBlock(
@@ -2705,14 +2695,18 @@ private fun ThinkBlock(
     heading: ThinkingOverview?,
     selectableBlocks: Int,
     onReadingLayoutChange: () -> Unit,
+    onThoughtDisclosure: (Boolean) -> Unit,
+    onThinkingReturn: () -> Unit,
     defaultOpen: Boolean,
     streaming: Boolean = false,
     sectionSelectionOffsets: IntArray? = null,
     selectionBinding: TextSelectionBinding? = null,
     blocks: @Composable () -> List<ResponseBlock>,
 ) {
+    val strings = interfaceStrings()
+    val byokUiEnglish = cn.funthrive.gravbit.data.ByokStore.isByok && interfaceIsEnglish()
     val messageId = selectionBinding?.messageId
-    val open = disclosure.manualOpen ?: (defaultOpen || !SettingsStore.thinkAutoCollapse)
+    val open = ReadingCompletionPolicy.thoughtOpen(disclosure.manualOpen, defaultOpen, SettingsStore.thinkAutoCollapse)
     val wasOpen = remember { mutableStateOf(open) }
     LaunchedEffect(open) {
         if (wasOpen.value && !open && messageId != null && BlockSelectState.msgId == messageId &&
@@ -2732,14 +2726,21 @@ private fun ThinkBlock(
                     indication = null,
                 ) {
                     if (messageId != null && BlockSelectState.msgId == messageId) BlockSelectState.close()
-                    onReadingLayoutChange()
+                    onThoughtDisclosure(!open)
                     disclosure.manualOpen = !open
                 }
+                .then(if (cn.funthrive.gravbit.data.ByokStore.isByok) Modifier.semantics {
+                    stateDescription = if (open) {
+                        if (byokUiEnglish) "Expanded" else "已展开"
+                    } else {
+                        if (byokUiEnglish) "Collapsed" else "已折叠"
+                    }
+                } else Modifier)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             Text(
-                if (heading.active) "正在思考"
-                else "已思考" + (heading.elapsedSeconds?.let { "用时 ${it} 秒" } ?: ""),
+                if (heading.active) strings.text(R.string.chat_thinking)
+                else (heading.elapsedSeconds?.let { strings.text(R.string.chat_thought_seconds, it) } ?: strings.text(R.string.chat_thought)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2758,76 +2759,25 @@ private fun ThinkBlock(
             val fadeDistance = with(density) { 18.dp.toPx() }
             val textBlocks = blocks()
             val thinkScroll = state.scroll
-            var dragging by remember(thinkScroll) { mutableStateOf(false) }
-            val pauseConversationFollow by rememberUpdatedState(onReadingLayoutChange)
-            LaunchedEffect(thinkScroll) {
-                thinkScroll.interactionSource.interactions.collect { interaction ->
-                    when (interaction) {
-                        is DragInteraction.Start -> {
-                            dragging = true
-                            pauseConversationFollow()
-                        }
-                        is DragInteraction.Stop, is DragInteraction.Cancel -> dragging = false
-                        else -> Unit
-                    }
-                }
-            }
-            fun tailDistance(): Float {
-                if (!thinkScroll.canScrollForward) return 0f
-                val layout = thinkScroll.layoutInfo
-                val last = layout.visibleItemsInfo.lastOrNull() ?: return 0f
-                if (last.index != layout.totalItemsCount - 1) return Float.POSITIVE_INFINITY
-                return (last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset).toFloat()
-            }
-            val readingScroll = remember(state, density) {
-                val resumeDistance = with(density) { 24.dp.toPx() }
-                object : NestedScrollConnection {
-                    private var towardTail = false
-
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                        if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                            towardTail = available.y < 0f
-                            if (!towardTail && thinkScroll.canScrollBackward) state.following = false
-                        }
-                        return Offset.Zero
-                    }
-
-                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (source == NestedScrollSource.UserInput && towardTail && tailDistance() <= resumeDistance) {
-                            state.following = true
-                        }
-                        return Offset.Zero
-                    }
-
-                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                        if (towardTail && tailDistance() <= resumeDistance) state.following = true
-                        towardTail = false
-                        return Velocity.Zero
-                    }
-                }
-            }
-            LaunchedEffect(streaming, open, state.following, dragging, density) {
-                if (!streaming || !open || !state.following || dragging) return@LaunchedEffect
-                val motion = TailScrollMotion(density.density)
-                val motionScale = coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
-                while (state.following && !dragging) {
-                    if (tailDistance() < 1f || thinkScroll.isScrollInProgress) {
-                        snapshotFlow { !thinkScroll.isScrollInProgress && tailDistance() >= 1f }.first { it }
-                        motion.reset()
-                        continue
-                    }
-                    val frame = withFrameNanos { it }
-                    if (!state.following || dragging) break
-                    if (thinkScroll.isScrollInProgress) continue
-                    val remaining = tailDistance()
-                    if (remaining < 1f) continue
-                    if (motionScale == 0f && !remaining.isFinite()) {
-                        thinkScroll.scrollToItem(thinkScroll.layoutInfo.totalItemsCount - 1)
-                        continue
-                    }
-                    val step = if (motionScale == 0f) remaining else motion.step(remaining, frame)
-                    if (step != 0f) thinkScroll.scrollBy(step)
-                }
+            val touch = remember(thinkScroll) { TailTouch() }
+            val readingScroll = rememberReadingScroll(
+                thinkScroll,
+                onRead = {
+                    state.following = false
+                    onReadingLayoutChange()
+                },
+                onReturn = {
+                    state.following = true
+                    onThinkingReturn()
+                },
+            )
+            // Drain the last measured thought even if its final chunk and block-stop arrived
+            // together. A historical thought, on the other hand, opens at its saved position.
+            var liveViewport by remember(thinkScroll) { mutableStateOf(streaming) }
+            LaunchedEffect(streaming) { if (streaming) liveViewport = true }
+            FollowMeasuredTail(thinkScroll, thinking = true) {
+                open && liveViewport && state.following && !touch.pressed &&
+                    !BlockSelectState.dragging && BlockSelectState.msgId == null && MsgMenuRequest.target == null
             }
             val selectionIndices = sectionSelectionOffsets ?: remember(textBlocks) {
                 var next = 0
@@ -2838,7 +2788,7 @@ private fun ThinkBlock(
             val thoughtStyle = MaterialTheme.typography.bodySmall
             Box(Modifier.fillMaxWidth().heightIn(max = maxH)) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().nestedScroll(readingScroll)
+                    modifier = Modifier.fillMaxWidth().observeTailTouch(touch).nestedScroll(readingScroll)
                         .semantics { isTraversalGroup = true },
                     state = thinkScroll,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 26.dp, end = 10.dp, top = 2.dp, bottom = 6.dp),
@@ -2889,10 +2839,11 @@ private fun ThinkBlock(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchBlock(f: Fragment.ToolSearch) {
+    val strings = interfaceStrings()
     // 项2 官方 s_023：思考区内工具行=放大镜+「搜索到 N 个网页」+favicon 三层堆叠，实时插入
     var showSheet by remember(f) { mutableStateOf(false) }
-    val label = if (f.results.isNotEmpty()) "搜索到 " + f.results.size + " 个网页"
-    else (f.queries.firstOrNull() ?: "搜索").take(18)
+    val label = if (f.results.isNotEmpty()) strings.text(R.string.chat_search_count, f.results.size)
+    else (f.queries.firstOrNull() ?: strings.text(R.string.chat_search)).take(18)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Box(
             Modifier
@@ -2924,6 +2875,7 @@ private fun SearchBlock(f: Fragment.ToolSearch) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CitationCapsule(citations: List<Citation>, results: List<SearchResult>) {
+    val strings = interfaceStrings()
     var expand by remember { mutableStateOf(false) }
     val rows = results.ifEmpty {
         citations.distinctBy { it.url }.map {
@@ -2944,7 +2896,7 @@ private fun CitationCapsule(citations: List<Citation>, results: List<SearchResul
     ) {
         FaviconStack(rows, size = 17.dp)
         Spacer(Modifier.width(7.dp))
-        Text("来源 " + rows.size, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(strings.text(R.string.chat_source_count, rows.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (expand) SearchResultsSheet(rows, onDismiss = { expand = false })
 }
@@ -2953,6 +2905,7 @@ private fun CitationCapsule(citations: List<Citation>, results: List<SearchResul
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchResultsSheet(rows: List<SearchResult>, onDismiss: () -> Unit) {
+    val strings = interfaceStrings()
     LaunchedEffect(Unit) { BlockSelectState.close() }
     val context = LocalContext.current
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2963,7 +2916,7 @@ private fun SearchResultsSheet(rows: List<SearchResult>, onDismiss: () -> Unit) 
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
-                Text("搜索结果", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(strings.text(R.string.chat_search_results), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Box(
                     Modifier
                         .align(Alignment.CenterEnd)
@@ -2973,7 +2926,7 @@ private fun SearchResultsSheet(rows: List<SearchResult>, onDismiss: () -> Unit) 
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_close), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
             }
             LazyColumn(
@@ -3200,7 +3153,7 @@ private suspend fun downloadAndOpen(context: android.content.Context, im: AttIma
                 context.contentResolver.openInputStream(Uri.parse(im.localUri))?.use { it.readBytes() }
             } else null
         }.getOrNull()
-        if (b == null && !im.fileId.isNullOrBlank()) {
+        if (b == null && !im.fileId.isNullOrBlank() && !cn.funthrive.gravbit.data.ByokStore.isByok) {
             when (val r = cn.funthrive.gravbit.net.Api.fileContent(im.fileId!!)) {
                 is cn.funthrive.gravbit.net.Api.Result.Ok -> b = r.data.bytes
                 is cn.funthrive.gravbit.net.Api.Result.Err -> {
@@ -3263,9 +3216,11 @@ private fun rememberUriThumb(uriStr: String?, maxPx: Int = 256): ImageBitmap? {
 
 @Composable
 private fun DraftImagePreview(uri: String, name: String, onDismiss: () -> Unit) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
-    val loaded by produceState<Result<ImageBitmap?>?>(null, uri) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    var loaded by remember(context, uri) { mutableStateOf<Result<ImageBitmap?>?>(null) }
+    LaunchedEffect(context, uri) {
+        loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { decodeSampledUri(context, Uri.parse(uri), 2048)?.asImageBitmap() }
         }
     }
@@ -3280,15 +3235,15 @@ private fun DraftImagePreview(uri: String, name: String, onDismiss: () -> Unit) 
             ) {
                 Text(name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭图片预览", tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_close_image), tint = Color.White)
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val bitmap = loaded?.getOrNull()
                 when {
-                    bitmap != null -> Image(bitmap, "图片预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    bitmap != null -> Image(bitmap, strings.text(R.string.chat_image_preview), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     loaded == null -> CircularProgressIndicator(color = Color.White)
-                    else -> Text("无法显示此图片", color = Color.White)
+                    else -> Text(strings.text(R.string.chat_image_unavailable), color = Color.White)
                 }
             }
         }
@@ -3332,6 +3287,8 @@ private fun rememberSentThumb(fileId: String?, uriStr: String?, maxPx: Int = 320
                 val f = attachmentThumbFile(context, fileId)
                 bmp = if (f.exists()) {
                     runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                } else if (cn.funthrive.gravbit.data.ByokStore.isByok) {
+                    null
                 } else {
                     when (val r = cn.funthrive.gravbit.net.Api.fileContent(fileId)) {
                         is cn.funthrive.gravbit.net.Api.Result.Ok -> decodeSampledBytes(r.data.bytes, maxPx)
@@ -3460,6 +3417,7 @@ private fun PendingAttachmentTile(
     onRetry: () -> Unit = {},
     onCancel: () -> Unit = {},
 ) {
+    val strings = interfaceStrings()
     @Suppress("UNUSED_VARIABLE") val revTick = att.rev.intValue
     val isImage = att.isImage || att.mime.startsWith("image/")
     val bmp = if (isImage) rememberUriThumb(att.localUri, maxPx = 256) else null
@@ -3473,7 +3431,9 @@ private fun PendingAttachmentTile(
     val name = att.splitSource?.name ?: att.name
     val sizeText = attachmentSizeLabel(att)
     val failureText = if (failed) {
-        shortFailureText(att.errorCode, att.error, att.splitMode)
+        if (cn.funthrive.gravbit.data.ByokStore.isByok) {
+            cn.funthrive.gravbit.data.byokAttachmentFailureLabel(att.errorCode, interfaceIsEnglish())
+        } else shortFailureText(att.errorCode, att.error, att.splitMode)
     } else ""
     Box(Modifier.width(if (isImage) 74.dp else 182.dp)) {
         Surface(
@@ -3482,7 +3442,7 @@ private fun PendingAttachmentTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (failed) Modifier.border(1.5.dp, MaterialTheme.colorScheme.error, shape) else Modifier)
-                .clickable(onClickLabel = if (isImage) "展开图片" else "打开文件", onClick = onOpen),
+                .clickable(onClickLabel = if (isImage) strings.text(R.string.chat_expand_image) else strings.text(R.string.chat_open_file), onClick = onOpen),
         ) {
             if (isImage) {
                 Box(Modifier.requiredSize(74.dp)) {
@@ -3559,7 +3519,7 @@ private fun PendingAttachmentTile(
                         ) {
                             if (att.splitOptimizing) {
                                 Text(
-                                    "大文件优化中",
+                                    strings.text(R.string.chat_large_attachment_optimizing),
                                     modifier = Modifier.weight(1f),
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3588,7 +3548,7 @@ private fun PendingAttachmentTile(
                             Spacer(Modifier.width(7.dp))
                             // #277：上传/拆分中可取消（取消即清理临时文件、tile 回可重试态）
                             Text(
-                                "取消",
+                                strings.text(R.string.ui_cancel),
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -3630,7 +3590,7 @@ private fun PendingAttachmentTile(
                         color = Color.White,
                     )
                     Spacer(Modifier.width(3.dp))
-                    Text("上传中", color = Color.White, fontSize = 9.sp)
+                    Text(strings.text(R.string.chat_uploading), color = Color.White, fontSize = 9.sp)
                 }
             }
         }
@@ -3646,7 +3606,7 @@ private fun PendingAttachmentTile(
         ) {
             Icon(
                 Icons.Filled.Close,
-                contentDescription = "移除附件",
+                contentDescription = strings.text(R.string.chat_remove_attachment),
                 tint = Color.White,
                 modifier = Modifier.size(14.dp),
             )
@@ -3736,6 +3696,8 @@ private const val COMPOSER_ATTACHMENT_LIMIT = 50
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun Composer(owner: String, sessionId: String?) {
+    val strings = interfaceStrings()
+    val english = interfaceIsEnglish()
     val draft = remember { cn.funthrive.gravbit.data.ComposerStore.open(owner, sessionId) }
     val debugPrefill = remember { ComposerPrefill.take() }
     var text by draft.text
@@ -3864,7 +3826,7 @@ private fun Composer(owner: String, sessionId: String?) {
             persistComposer()
             val path = att.localPath
             if (path.isNullOrBlank() || !java.io.File(path).exists()) {
-                throw IllegalStateException("原件已丢失，请移除后重新选择")
+                throw IllegalStateException(strings.text(R.string.chat_missing_attachment))
             }
             val source = java.io.File(path)
             val declaredBytes = source.length()
@@ -3874,7 +3836,7 @@ private fun Composer(owner: String, sessionId: String?) {
                 att.error = uploadLimitMessage(splitLimit)
                 att.errorCode = "FILE_TOO_LARGE"
                 att.sizeBytes = declaredBytes.toInt()
-                android.util.Log.d(
+                if (owner != "byok") android.util.Log.d(
                     "GravbitFiles",
                     "precheck reject name=${att.name} bytes=$declaredBytes limit=$splitLimit status=local_precheck",
                 )
@@ -3892,7 +3854,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     cn.funthrive.gravbit.chat.LocalPdfSplit.eligible(ctxA, source)
                 }
                 if (byokMode && !cn.funthrive.gravbit.chat.LocalPdfSplit.eligibleByok(ctxA, source)) {
-                    throw IllegalStateException("自带 Key 模式下大文件仅支持 PDF 本地拆分，请压缩到 49MB 以下")
+                    throw IllegalStateException(strings.text(R.string.chat_byok_split_limit))
                 }
                 if (localEligible) {
                     att.state = "uploading"
@@ -3952,7 +3914,7 @@ private fun Composer(owner: String, sessionId: String?) {
                                 }
                                 is Api.Result.Err -> {
                                     att.errorCode = r.code
-                                    throw IllegalStateException(r.message.ifBlank { "上传失败" })
+                                    throw IllegalStateException(r.message.ifBlank { strings.text(R.string.chat_attachment_upload_failed) })
                                 }
                             }
                         }
@@ -3961,23 +3923,23 @@ private fun Composer(owner: String, sessionId: String?) {
                         }
                         android.util.Log.d(
                             "GravbitSplit",
-                            "local path ok parts=" + ids.size + " ms=" + (System.currentTimeMillis() - t0) + " name=" + att.name,
+                            "local path ok parts=" + ids.size + " ms=" + (System.currentTimeMillis() - t0),
                         )
                         return
                     }
                     att.splitOptimizing = false
                     if (byokMode) {
                         // BYOK 无云拆：本地失败只能明确提示（不静默回退到不可用的云拆）
-                        throw IllegalStateException("本地拆分失败，请压缩到 49MB 以下后重试")
+                        throw IllegalStateException(strings.text(R.string.chat_split_failed))
                     }
                     // #277 派工 4：平台模式本地拆失败回退云拆，非阻塞提示不打断
-                    GravitToast.show("本地拆分不可用，改用云端拆分", 2200)
+                    GravitToast.show(strings.text(R.string.chat_split_use_hosted), 2200)
                     android.util.Log.d("GravbitSplit", "local split unavailable -> fallback gate name=" + att.name)
                 }
                 // #259：本地限流预检——滚动 1h 窗口内已发起 5 次 → 秒拒不发请求（不发白传）
                 if (cn.funthrive.gravbit.net.SplitRateLimiter.gate.blocked()) {
                     att.state = "failed"
-                    att.error = "请求频繁"
+                    att.error = strings.text(R.string.chat_rate_short)
                     att.errorCode = "RATE_LIMITED"
                     att.rev.intValue += 1
                     persistComposer()
@@ -4035,7 +3997,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     }
                     is Api.Result.Err -> {
                         att.errorCode = r.code
-                        android.util.Log.d(
+                        if (owner != "byok") android.util.Log.d(
                             "GravbitFiles",
                             "split fail name=${att.name} bytes=$declaredBytes status=${r.status} code=${r.code}",
                         )
@@ -4053,7 +4015,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     val message = uploadLimitMessage(directLimit)
                     att.error = message
                     GravitToast.show(message, 3200)
-                    android.util.Log.d(
+                    if (owner != "byok") android.util.Log.d(
                         "GravbitFiles",
                         "precheck reject-after-read name=${att.name} bytes=${bytes.size} limit=$directLimit status=local_precheck",
                     )
@@ -4075,7 +4037,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     is Api.Result.Err -> {
                         err = r.message.ifBlank { r.code }
                         att.errorCode = r.code
-                        android.util.Log.d(
+                        if (owner != "byok") android.util.Log.d(
                             "GravbitFiles",
                             "upload image fail name=${att.name} bytes=${bytes.size} status=${r.status} code=${r.code}",
                         )
@@ -4126,11 +4088,11 @@ private fun Composer(owner: String, sessionId: String?) {
                     }
                     is Api.Result.Err -> {
                         att.errorCode = r.code
-                        android.util.Log.d(
+                        if (owner != "byok") android.util.Log.d(
                             "GravbitFiles",
                             "upload document fail name=${att.name} bytes=$declaredBytes status=${r.status} code=${r.code}",
                         )
-                        throw IllegalStateException(r.message.ifBlank { "上传失败" })
+                        throw IllegalStateException(r.message.ifBlank { strings.text(R.string.chat_attachment_upload_failed) })
                     }
                 }
             }
@@ -4151,10 +4113,10 @@ private fun Composer(owner: String, sessionId: String?) {
         } catch (e: Exception) {
             uploadContext.ensureActive()
             att.state = "failed"
-            att.error = e.message ?: "上传失败"
+            att.error = if (owner == "byok") "Could not prepare the attachment. / 无法处理附件。" else e.message ?: "上传失败"
             att.progressBytes = 0L
             att.progressTotal = 0L
-            android.util.Log.d(
+            if (owner != "byok") android.util.Log.d(
                 "GravbitFiles",
                 "upload failed name=${att.name} bytes=${att.sizeBytes} status=local err=${att.error}",
             )
@@ -4162,7 +4124,7 @@ private fun Composer(owner: String, sessionId: String?) {
                 val raw = runCatching { att.localPath?.let { java.io.File(it).readText() } }.getOrNull()
                 if (!raw.isNullOrBlank()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { text = raw }
-                    GravitToast.show("长文本附件上传失败，原文已放回输入框", 3000)
+                    GravitToast.show(strings.text(R.string.chat_input_restored), 3000)
                 }
             }
         } finally {
@@ -4187,21 +4149,21 @@ private fun Composer(owner: String, sessionId: String?) {
     fun cancelUpload(att: AttImage) {
         uploadJobs[att.id]?.cancel()
         att.state = "failed"
-        att.error = "已取消"
+        att.error = strings.text(R.string.chat_cancelled)
         att.errorCode = "CANCELLED"
         att.splitOptimizing = false
         att.progressBytes = 0L
         att.progressTotal = 0L
         att.rev.intValue += 1
         persistComposer()
-        android.util.Log.d("GravbitFiles", "upload cancelled name=" + att.name)
+        if (owner != "byok") android.util.Log.d("GravbitFiles", "upload cancelled name=" + att.name)
     }
 
     fun retryPending(att: AttImage) {
         if (att.state != "failed") return
         val path = att.localPath
         if (path.isNullOrBlank() || !java.io.File(path).exists()) {
-            GravitToast.show("原件已丢失，请移除后重新选择", 2600)
+            GravitToast.show(strings.text(R.string.chat_missing_attachment), 2600)
             return
         }
         att.state = "uploading"
@@ -4220,12 +4182,31 @@ private fun Composer(owner: String, sessionId: String?) {
         for (att in pending.toList()) {
             if (att.state == "ready") continue
             if (uploadJobs[att.id]?.isActive == true) continue
+            if (owner == "byok") {
+                val exists = att.localPath?.let { java.io.File(it).isFile } == true
+                when (cn.funthrive.gravbit.data.restoredByokAttachment(att.state, false, exists)) {
+                    cn.funthrive.gravbit.data.AttachmentOnMount.KEEP -> Unit
+                    cn.funthrive.gravbit.data.AttachmentOnMount.MISSING_ORIGINAL -> {
+                        att.state = "failed"
+                        att.errorCode = "BYOK_LOCAL_COPY_MISSING"
+                        att.error = if (english) "Original file missing. Remove it and choose the file again." else "原件已丢失，请移除后重新选择"
+                        att.rev.intValue += 1
+                    }
+                    cn.funthrive.gravbit.data.AttachmentOnMount.AWAIT_MANUAL_RETRY -> {
+                        att.state = "failed"
+                        att.errorCode = "BYOK_MANUAL_RETRY"
+                        att.error = if (english) "Previous upload interrupted. Tap Retry to upload." else "上次上传已中断，请点重试后上传。"
+                        att.rev.intValue += 1
+                    }
+                }
+                continue
+            }
             if (att.localPath != null && java.io.File(att.localPath!!).exists()) {
                 if (att.localUri.isNullOrBlank()) att.localUri = Uri.fromFile(java.io.File(att.localPath!!)).toString()
                 launchUpload(att) { uploadOne(att) }
             } else {
                 att.state = "failed"
-                att.error = "原件已丢失，请移除后重新选择"
+                att.error = strings.text(R.string.chat_missing_attachment)
                 att.rev.intValue += 1
             }
         }
@@ -4249,7 +4230,7 @@ private fun Composer(owner: String, sessionId: String?) {
     fun convertLongText(raw: String) {
         val t0 = System.currentTimeMillis()
         if (pending.size >= COMPOSER_ATTACHMENT_LIMIT) {
-            GravitToast.show("附件已达 $COMPOSER_ATTACHMENT_LIMIT 个上限")
+            GravitToast.show(strings.text(R.string.chat_attachment_limit, COMPOSER_ATTACHMENT_LIMIT))
             return
         }
         val id = java.util.UUID.randomUUID().toString().replace("-", "")
@@ -4257,7 +4238,7 @@ private fun Composer(owner: String, sessionId: String?) {
         val file = java.io.File(cn.funthrive.gravbit.data.ComposerStore.pendingDir(draft), id + ".txt")
         val bytes = raw.toByteArray(Charsets.UTF_8)
         runCatching { file.writeBytes(bytes) }.onFailure {
-            GravitToast.show("长文本转附件失败，原文已保留", 2600); return
+            GravitToast.show(strings.text(R.string.chat_long_text_kept), 2600); return
         }
         val att = AttImage(
             id = id, name = name, sizeBytes = bytes.size, mime = "text/plain",
@@ -4315,7 +4296,7 @@ private fun Composer(owner: String, sessionId: String?) {
                         att.errorCode = "FILE_TOO_LARGE"
                         att.rev.intValue += 1
                         persistComposer()
-                        android.util.Log.d(
+                        if (owner != "byok") android.util.Log.d(
                             "GravbitFiles",
                             "precheck reject name=${att.name} bytes=$bytes limit=$splitLimit status=local_precheck",
                         )
@@ -4335,7 +4316,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     throw e
                 } catch (e: Exception) {
                     att.state = "failed"
-                    att.error = e.message ?: "读取附件失败"
+                    att.error = if (owner == "byok") "Could not prepare the attachment. / 无法处理附件。" else e.message ?: "读取附件失败"
                     att.rev.intValue += 1
                     persistComposer()
                 }
@@ -4350,16 +4331,30 @@ private fun Composer(owner: String, sessionId: String?) {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { handlePicked(it, true) }
     // R49（#055）：内嵌 CameraX；权限通过后就地展开面板，不再拉起系统相机
+    val cameraFeatures = remember(ctxA) {
+        val pm = ctxA.packageManager
+        IntegratedCameraFeatures(
+            back = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA),
+            front = pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_FRONT),
+        )
+    }
+    val cameraDirection = cameraFeatures.preferred
     val camPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
+        if (granted && (owner != "byok" || cameraDirection != null)) {
             cameraOpen = true
         } else {
-            GravitToast.show("需要相机权限才能拍照，请在系统设置中允许")
+            GravitToast.show(if (owner == "byok")
+                byokOptionalPermissionText(camera = true, english = english)
+                else "需要相机权限才能拍照，请在系统设置中允许")
         }
     }
     fun launchCamera() {
+        if (owner == "byok" && cameraDirection == null) {
+            GravitToast.show(byokCameraUnavailable(english))
+            return
+        }
         BlockSelectState.close()
         val granted = androidx.core.content.ContextCompat.checkSelfPermission(
             ctxA, android.Manifest.permission.CAMERA
@@ -4396,9 +4391,9 @@ private fun Composer(owner: String, sessionId: String?) {
             persistComposer()
         }
         when {
-            incomingShare.files.size > available -> GravitToast.show("附件最多 $COMPOSER_ATTACHMENT_LIMIT 个，超出的附件未添加")
-            incomingShare.unreadableFiles -> GravitToast.show("有分享附件无法读取")
-            incomingShare.text.isBlank() && incomingShare.files.isEmpty() -> GravitToast.show("没有可添加的分享内容")
+            incomingShare.files.size > available -> GravitToast.show(strings.text(R.string.chat_too_many_attachments, COMPOSER_ATTACHMENT_LIMIT))
+            incomingShare.unreadableFiles -> GravitToast.show(strings.text(R.string.chat_share_unreadable))
+            incomingShare.text.isBlank() && incomingShare.files.isEmpty() -> GravitToast.show(strings.text(R.string.chat_share_nothing))
         }
     }
     var listening by remember { mutableStateOf(false) }
@@ -4410,20 +4405,25 @@ private fun Composer(owner: String, sessionId: String?) {
     val micPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) GravitToast.show("麦克风权限已授予，请再次按住说话")
-        else GravitToast.show("需要麦克风权限才能语音输入")
+        if (granted) {
+            GravitToast.show(if (owner == "byok" && english) "Microphone allowed. Hold to speak again." else "麦克风权限已授予，请再次按住说话")
+        } else {
+            if (owner == "byok") voiceMode = false
+            GravitToast.show(if (owner == "byok")
+                byokOptionalPermissionText(camera = false, english = english)
+                else "需要麦克风权限才能语音输入")
+        }
     }
-    val speech = remember(ctxA) {
-        runCatching {
+    fun createSpeech() = runCatching {
             val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(ctxA)
             sr.setRecognitionListener(object : android.speech.RecognitionListener {
                     override fun onReadyForSpeech(params: android.os.Bundle?) {
                         readyForSpeech = true
                         if (!holding) {
-                            voiceHint = "正在识别…"
+                            voiceHint = strings.text(R.string.chat_speech_recognizing)
                             runCatching { sr.stopListening() }
                         } else {
-                            voiceHint = "请说话…"
+                            voiceHint = strings.text(R.string.chat_speech_speak)
                         }
                     }
                     override fun onBeginningOfSpeech() {
@@ -4431,24 +4431,24 @@ private fun Composer(owner: String, sessionId: String?) {
                         if (!holding) {
                             runCatching { sr.stopListening() }
                         } else {
-                            voiceHint = "正在聆听…"
+                            voiceHint = strings.text(R.string.chat_speech_listening)
                         }
                     }
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceHint = "正在识别…" }
+                    override fun onEndOfSpeech() { voiceHint = strings.text(R.string.chat_speech_recognizing) }
                     override fun onError(error: Int) {
                         listening = false
                         readyForSpeech = false
                         voiceHint = ""
                         val msg = when (error) {
                             android.speech.SpeechRecognizer.ERROR_NO_MATCH,
-                            android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有听清，请重试"
-                            android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "需要麦克风权限才能语音输入"
+                            android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> strings.text(R.string.chat_speech_unclear)
+                            android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> strings.text(R.string.chat_microphone_required)
                             android.speech.SpeechRecognizer.ERROR_NETWORK,
-                            android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络不可用"
-                            android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "语音识别忙，请稍后重试"
-                            else -> "语音识别失败，请重试"
+                            android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> strings.text(R.string.chat_speech_offline)
+                            android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> strings.text(R.string.chat_speech_busy)
+                            else -> strings.text(R.string.chat_speech_failed)
                         }
                         GravitToast.show(msg)
                     }
@@ -4459,7 +4459,7 @@ private fun Composer(owner: String, sessionId: String?) {
                         val best = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()?.trim().orEmpty()
                         if (best.isBlank()) {
-                            GravitToast.show("没有听清，请重试")
+                            GravitToast.show(strings.text(R.string.chat_speech_unclear))
                             return
                         }
                         text = if (text.isBlank()) best else text.trimEnd() + " " + best
@@ -4474,24 +4474,37 @@ private fun Composer(owner: String, sessionId: String?) {
             })
             sr
         }.getOrNull()
+    val standaloneVoice = cn.funthrive.gravbit.BuildConfig.APPLICATION_ID == "cn.funthrive.gravbit.byok"
+    val voiceResource = remember(ctxA, owner) {
+        OptionalVoiceResource<android.speech.SpeechRecognizer>().apply {
+            if (!standaloneVoice && owner != "byok") obtain(true) { createSpeech() }
+        }
     }
-    DisposableEffect(speech) {
-        onDispose { runCatching { speech?.destroy() } }
+    DisposableEffect(voiceResource) {
+        onDispose { voiceResource.close { runCatching { it.destroy() } } }
     }
     fun startVoiceHold() {
         if (listening) return
-        if (speech == null || !android.speech.SpeechRecognizer.isRecognitionAvailable(ctxA)) {
-            GravitToast.show("当前设备没有可用的语音识别服务")
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(ctxA) ||
+            (!standaloneVoice && owner != "byok" && voiceResource.current() == null)) {
+            if (owner == "byok") voiceMode = false
+            GravitToast.show(if (owner == "byok" && english) "Voice input is unavailable. You can still type." else "当前设备没有可用的语音识别服务，仍可使用文字输入")
             return
         }
-        if (androidx.core.content.ContextCompat.checkSelfPermission(ctxA, android.Manifest.permission.RECORD_AUDIO)
-            != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(ctxA, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
             micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
             return
         }
+        val speech = voiceResource.obtain(granted) { createSpeech() }
+        if (speech == null) {
+            if (owner == "byok") voiceMode = false
+            GravitToast.show(if (owner == "byok" && english) "Could not start voice input. You can still type." else "语音输入启动失败，仍可使用文字输入")
+            return
+        }
         voicePartial = ""
-        voiceHint = "正在启动…"
+        voiceHint = strings.text(R.string.chat_speech_starting)
         readyForSpeech = false
         listening = true
         val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -4499,28 +4512,31 @@ private fun Composer(owner: String, sessionId: String?) {
                 android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
             )
-            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            // Standalone dictation uses the device speech service's chosen language.
+            // The app UI language does not force recognition to a specific language.
+            if (!standaloneVoice && owner != "byok") putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
             putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
-        runCatching { speech?.startListening(intent) }.onFailure {
+        runCatching { speech.startListening(intent) }.onFailure {
             listening = false
             voiceHint = ""
-            GravitToast.show("语音识别启动失败，请重试")
+            if (owner == "byok") voiceMode = false
+            GravitToast.show(if (owner == "byok" && english) "Voice input could not start. Try again or type." else "语音识别启动失败，可重试或使用文字输入")
         }
     }
     fun stopVoiceHold() {
         if (!listening) return
-        runCatching { speech?.stopListening() }
+        runCatching { voiceResource.current()?.stopListening() }
     }
     LaunchedEffect(listening) {
         if (!listening) return@LaunchedEffect
         kotlinx.coroutines.delay(6_000)
         if (listening && !readyForSpeech) {
-            runCatching { speech?.cancel() }
+            runCatching { voiceResource.current()?.cancel() }
             listening = false
             voiceHint = ""
-            GravitToast.show("语音识别启动超时，请重试")
+            GravitToast.show(strings.text(R.string.chat_speech_start_timeout))
         }
     }
     var wasVoiceMode by remember { mutableStateOf(voiceMode) }
@@ -4545,24 +4561,27 @@ private fun Composer(owner: String, sessionId: String?) {
     fun sendReady() {
         val t = text.trim()
         val attachments = pending.toList()
+        val sent = cn.funthrive.gravbit.data.DraftSendStamp(text, attachments.map { cn.funthrive.gravbit.data.DraftAttachmentStamp(it.id, it.rev.intValue) })
         val ready = attachments.filter { it.state == "ready" }.map {
             if (it.splitSource == null) it else it.copy(localPath = null, localUri = null)
         }
         if (t.isNotBlank() || ready.isNotEmpty()) {
-            AppChat.send(t, SettingsStore.model, SettingsStore.thinking, SettingsStore.search, ready) {
+            AppChat.send(t, SettingsStore.model, SettingsStore.thinking, SettingsStore.search, ready, onAccepted = accepted@{
+                val current = cn.funthrive.gravbit.data.DraftSendStamp(text, pending.map { cn.funthrive.gravbit.data.DraftAttachmentStamp(it.id, it.rev.intValue) })
+                if (current != sent) return@accepted
                 text = ""
                 pending.clear()
                 voiceMode = false
                 voicePartial = ""
                 cn.funthrive.gravbit.data.ComposerStore.finishSend(draft, attachments)
-            }
+            })
         }
     }
     val doSend: () -> Unit = {
         if (AppChat.streamingId == null) {
             when {
-                pending.any { it.state == "uploading" && it.splitOptimizing } -> GravitToast.show("大文件优化中，请稍候")
-                pending.any { it.state == "uploading" } -> GravitToast.show("附件正在上传，请稍候")
+                pending.any { it.state == "uploading" && it.splitOptimizing } -> GravitToast.show(strings.text(R.string.chat_large_attachment_wait))
+                pending.any { it.state == "uploading" } -> GravitToast.show(strings.text(R.string.chat_upload_wait))
                 pending.any { it.state == "failed" } -> confirmSendFailed = true
                 else -> sendReady()
             }
@@ -4580,6 +4599,8 @@ private fun Composer(owner: String, sessionId: String?) {
         ) {
             EmbeddedCameraPanel(
                 modifier = Modifier.padding(bottom = 8.dp),
+                initialFrontCamera = owner == "byok" && cameraDirection == IntegratedCamera.FRONT,
+                switchLensEnabled = owner != "byok" || cameraFeatures.canSwitch,
                 onClose = { cameraOpen = false },
                 onCaptured = { uri ->
                     cameraOpen = false
@@ -4626,7 +4647,7 @@ private fun Composer(owner: String, sessionId: String?) {
                                     onOpen = {
                                         BlockSelectState.close()
                                         if (att.isImage || att.mime.startsWith("image/")) {
-                                            if (att.localUri.isNullOrBlank()) GravitToast.show("无法读取此图片")
+                                            if (att.localUri.isNullOrBlank()) GravitToast.show(strings.text(R.string.chat_image_read_failed))
                                             else previewImageId = att.id
                                         } else {
                                             attachmentViewerScope.launch { openDraftDocument(ctxA, draft.directory, att) }
@@ -4655,15 +4676,15 @@ private fun Composer(owner: String, sessionId: String?) {
                                         stopVoiceHold()
                                     })
                                 }
-                                .semantics { contentDescription = "按住说话" },
+                                .semantics { contentDescription = strings.text(R.string.chat_voice_hold) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     if (listening) {
-                                        voicePartial.ifBlank { voiceHint.ifBlank { "正在聆听…" } }
+                                        voicePartial.ifBlank { voiceHint.ifBlank { strings.text(R.string.chat_speech_listening) } }
                                     } else {
-                                        "按住说话"
+                                        strings.text(R.string.chat_voice_hold)
                                     },
                                     fontSize = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -4671,7 +4692,7 @@ private fun Composer(owner: String, sessionId: String?) {
                                 )
                                 if (!listening) {
                                     Text(
-                                        "按住说话，松开转文字",
+                                        strings.text(R.string.chat_voice_hold_hint),
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                                         modifier = Modifier.padding(top = 2.dp),
@@ -4690,7 +4711,7 @@ private fun Composer(owner: String, sessionId: String?) {
                         onTextChange = { new ->
                             if (new.length <= 20_000) text = new else convertLongText(new)
                         },
-                        placeholder = "发消息或按住说话",
+                        placeholder = strings.text(R.string.chat_composer_placeholder),
                         onSend = doSend,
                         modifier = Modifier.focusRequester(inputFocus),
                     )
@@ -4702,7 +4723,7 @@ private fun Composer(owner: String, sessionId: String?) {
                     onSearch = { SettingsStore.updateSearch(!SettingsStore.search) },
                     actions = {
                         ComposerCircleAction(
-                            desc = "添加附件",
+                            desc = strings.text(R.string.chat_add_attachment),
                             enabled = pending.size < COMPOSER_ATTACHMENT_LIMIT && !streaming,
                             onClick = { showSrcSheet = true },
                         ) {
@@ -4715,7 +4736,7 @@ private fun Composer(owner: String, sessionId: String?) {
                         }
                         if (streaming) {
                             ComposerCircleAction(
-                                desc = "停止生成",
+                                desc = strings.text(R.string.chat_stop_generating),
                                 filled = true,
                                 onClick = { AppChat.stop() },
                             ) {
@@ -4728,7 +4749,7 @@ private fun Composer(owner: String, sessionId: String?) {
                             }
                         } else if (voiceMode) {
                             ComposerCircleAction(
-                                desc = "切换到键盘",
+                                desc = strings.text(R.string.chat_show_keyboard),
                                 onClick = {
                                     holding = false
                                     stopVoiceHold()
@@ -4744,7 +4765,7 @@ private fun Composer(owner: String, sessionId: String?) {
                             }
                         } else if (showSend) {
                             ComposerCircleAction(
-                                desc = "发送",
+                                desc = strings.text(R.string.chat_send),
                                 filled = canSend,
                                 onClick = doSend,
                             ) {
@@ -4757,7 +4778,7 @@ private fun Composer(owner: String, sessionId: String?) {
                             }
                         } else {
                             ComposerCircleAction(
-                                desc = "语音输入",
+                                desc = strings.text(R.string.chat_voice_input),
                                 onClick = { voiceMode = true },
                             ) {
                                 cn.funthrive.gravbit.ui.icons.IconLine.IcMic(
@@ -4775,16 +4796,16 @@ private fun Composer(owner: String, sessionId: String?) {
     if (confirmSendFailed) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmSendFailed = false },
-            title = { Text("有图片上传失败") },
-            text = { Text("失败的图片不会发送，只发送已就绪的 " + pending.count { it.state == "ready" } + " 张。继续吗？") },
+            title = { Text(strings.text(R.string.chat_some_image_upload_failed)) },
+            text = { Text(strings.text(R.string.chat_send_image_ready, pending.count { it.state == "ready" })) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSendFailed = false
                     sendReady()
-                }) { Text("继续发送") }
+                }) { Text(strings.text(R.string.chat_continue_send)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmSendFailed = false }) { Text("取消") }
+                TextButton(onClick = { confirmSendFailed = false }) { Text(strings.text(R.string.ui_cancel)) }
             },
         )
     }
@@ -4798,16 +4819,16 @@ private fun Composer(owner: String, sessionId: String?) {
             containerColor = cn.funthrive.gravbit.ui.theme.gravbitCardBg(),
         ) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                SrcCardRow("拍照", { cn.funthrive.gravbit.ui.icons.IconLine.IcCamera(Modifier.size(22.dp)) }) {
+                SrcCardRow(strings.text(R.string.chat_take_photo), { cn.funthrive.gravbit.ui.icons.IconLine.IcCamera(Modifier.size(22.dp)) }) {
                     showSrcSheet = false
                     launchCamera()
                 }
-                SrcCardRow("相册", { cn.funthrive.gravbit.ui.icons.IconLine.IcPhoto(Modifier.size(22.dp)) }) {
+                SrcCardRow(strings.text(R.string.chat_photo_library), { cn.funthrive.gravbit.ui.icons.IconLine.IcPhoto(Modifier.size(22.dp)) }) {
                     showSrcSheet = false
                     BlockSelectState.close()
                     picker.launch("image/*")
                 }
-                SrcCardRow("文件", { cn.funthrive.gravbit.ui.icons.IconLine.IcDoc(Modifier.size(22.dp)) }) {
+                SrcCardRow(strings.text(R.string.chat_pick_file), { cn.funthrive.gravbit.ui.icons.IconLine.IcDoc(Modifier.size(22.dp)) }) {
                     showSrcSheet = false
                     BlockSelectState.close()
                     docPicker.launch(arrayOf("*/*"))
@@ -4906,6 +4927,7 @@ private fun NoticeBar(content: String, style: String) {
 /** R9-1 返修：消息锚定浮动圆角菜单（官方 e_014 形态；举报=mailto 预填标题/时间，正文零引用防 PII） */
 @Composable
 private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     val clipboardForMenu = LocalClipboardManager.current
     val open = MsgMenuRequest.target?.id == m.id && !MsgMenuRequest.editing
@@ -4943,12 +4965,12 @@ private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?)
         ) {
         Column {
         val body = ChatSanitize.sanitize(if (isUser) Archive.questionText(m) else Archive.replyText(m))
-        MenuItemRow("复制", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, null, Modifier.size(18.dp)) }) {
+        MenuItemRow(strings.text(R.string.chat_copy), { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, null, Modifier.size(18.dp)) }) {
             MsgMenuRequest.clear()
             clipboardForMenu.setText(AnnotatedString(body))
-            GravitToast.show("已复制")
+            GravitToast.show(strings.text(R.string.chat_copied))
         }
-        MenuItemRow("选择文本", { cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+        MenuItemRow(strings.text(R.string.chat_select_text), { cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
             // R31（属主定案）：自绘选段；初始=长按命中段落（不是整条）
             val list = MsgMenuRequest.blocks
                 ?: listOf(ChatSanitize.sanitize(if (isUser) Archive.questionText(m) else Archive.replyText(m)))
@@ -4960,7 +4982,7 @@ private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?)
             BlockSelectState.openParagraph(m.id, list, idx, hitOffset, pX, pY)
         }
         if (!isUser) {
-            MenuItemRow("朗读", {
+            MenuItemRow(strings.text(R.string.chat_read_aloud), {
                 if (TtsState.speaking) {
                     cn.funthrive.gravbit.ui.icons.IconLine.IcVoiceBars(Modifier.size(18.dp))
                 } else {
@@ -4976,7 +4998,7 @@ private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?)
             }
             val lastAssistantId = AppChat.activeSession()?.messages?.lastOrNull { it.role == Role.ASSISTANT }?.id
             if (m.id == lastAssistantId) {
-                MenuItemRow("重新生成", { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, null, Modifier.size(18.dp)) }) {
+                MenuItemRow(strings.text(R.string.chat_regenerate), { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Refresh, null, Modifier.size(18.dp)) }) {
                     MsgMenuRequest.clear()
                     AppChat.regenerate(m.id, SettingsStore.model, SettingsStore.thinking, SettingsStore.search)
                 }
@@ -4984,7 +5006,7 @@ private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?)
         }
         if (isUser) {
             var confirmHistoryEdit by remember { mutableStateOf(false) }
-            MenuItemRow("修改", { cn.funthrive.gravbit.ui.icons.IconLine.IcDoc(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+            MenuItemRow(strings.text(R.string.ui_edit), { cn.funthrive.gravbit.ui.icons.IconLine.IcDoc(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
                 val sess = AppChat.activeSession()
                 val idx = sess?.messages?.indexOfFirst { it.id == m.id } ?: -1
                 val hasLaterUser = idx >= 0 && sess!!.messages.drop(idx + 1).any { it.role == Role.USER }
@@ -4993,22 +5015,22 @@ private fun MessageMenu(m: ChatMessage, isUser: Boolean, onShare: (() -> Unit)?)
             if (confirmHistoryEdit) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { confirmHistoryEdit = false },
-                    title = { Text("修改历史提问") },
-                    text = { Text("修改这条较早的提问会删除其后的全部对话。确定继续吗？") },
+                    title = { Text(strings.text(R.string.chat_edit_earlier_question)) },
+                    text = { Text(strings.text(R.string.chat_edit_earlier_warning)) },
                     confirmButton = {
                         TextButton(onClick = {
                             confirmHistoryEdit = false
                             MsgMenuRequest.target = m
                             MsgMenuRequest.isUser = true
                             MsgMenuRequest.editing = true
-                        }) { Text("继续修改") }
+                        }) { Text(strings.text(R.string.chat_edit_anyway)) }
                     },
-                    dismissButton = { TextButton(onClick = { confirmHistoryEdit = false }) { Text("取消") } },
+                    dismissButton = { TextButton(onClick = { confirmHistoryEdit = false }) { Text(strings.text(R.string.ui_cancel)) } },
                 )
             }
         }
         if (onShare != null) {
-            MenuItemRow("分享", { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+            MenuItemRow(strings.text(R.string.chat_share), { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }) {
                 MsgMenuRequest.clear()
                 onShare()
             }
@@ -5056,6 +5078,7 @@ private val SelectionHandleStemOffset = 14.dp
 /** 选区菜单与手柄的位置来自已绘制正文，并限制在会话视口内。 */
 @Composable
 private fun SelectionOverlayHost(viewport: Rect) {
+    val strings = interfaceStrings()
     if (BlockSelectState.msgId == null) return
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val shareTheme = currentShareTheme()
@@ -5155,7 +5178,7 @@ private fun SelectionOverlayHost(viewport: Rect) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SelectionAction(
-                        "复制", Modifier.weight(1f),
+                        strings.text(R.string.chat_copy), Modifier.weight(1f),
                         icon = { Icon(cn.funthrive.gravbit.ui.icons.WebIcons.Copy, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface) },
                     ) {
                         val txt = BlockSelectState.selectedText()
@@ -5163,22 +5186,22 @@ private fun SelectionOverlayHost(viewport: Rect) {
                         try {
                             android.util.Log.d("GravbitSelect", "copy len=${txt.length}")
                             clipboard.setText(AnnotatedString(txt))
-                            GravitToast.show("已复制")
+                            GravitToast.show(strings.text(R.string.chat_copied))
                         } catch (e: Exception) {
                             android.util.Log.e("GravbitSelect", "copy failed", e)
-                            GravitToast.show("复制失败，请长按文字手动复制")
+                            GravitToast.show(strings.text(R.string.chat_copy_failed))
                         }
                     }
                     if (!allSelected) {
                         SelectionAction(
-                            "全选", Modifier.weight(1f),
+                            strings.text(R.string.chat_select_all), Modifier.weight(1f),
                             icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcCheck(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface) },
                         ) {
                             BlockSelectState.selectAll()
                         }
                     }
                     SelectionAction(
-                        "分享", Modifier.weight(1f),
+                        strings.text(R.string.chat_share), Modifier.weight(1f),
                         icon = { cn.funthrive.gravbit.ui.icons.IconLine.IcShareCurved(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface) },
                     ) {
                         shareSelected()
@@ -5214,6 +5237,7 @@ private fun SelectionAction(
 
 @Composable
 private fun SelectionHandle(anchor: Offset?, otherAnchor: Offset?, viewport: Rect, isTop: Boolean) {
+    val strings = interfaceStrings()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val boxPx = with(density) { SelectionHandleTouchSize.toPx() }
     val half = boxPx / 2f
@@ -5294,7 +5318,7 @@ private fun SelectionHandle(anchor: Offset?, otherAnchor: Offset?, viewport: Rec
         modifier = Modifier
             .offset { position }
             .size(with(density) { hitBounds.width.toDp() }, with(density) { hitBounds.height.coerceAtLeast(0f).toDp() })
-            .semantics { if (visible) contentDescription = if (isTop) "向上扩展选区" else "向下扩展选区" }
+            .semantics { if (visible) contentDescription = if (isTop) strings.text(R.string.chat_selection_extend_up) else strings.text(R.string.chat_selection_extend_down) }
             .then(edgeGestureExclusion)
             .then(dragInput),
     ) {

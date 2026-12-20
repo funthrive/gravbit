@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ fun LegalConsentRow(
     modifier: Modifier = Modifier,
     age14: Boolean = false,
 ) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     var doc by remember { mutableStateOf<Pair<String, String>?>(null) }
     if (doc != null) {
@@ -73,17 +75,17 @@ fun LegalConsentRow(
         Spacer(Modifier.size(4.dp))
         Column {
             Text(
-                if (age14) "我已年满 14 周岁，并已阅读并同意以下三份文件"
-                else "我已阅读并同意以下三份文件",
+                if (age14) strings.text(R.string.flow_consent_with_age)
+                else strings.text(R.string.flow_consent_without_age),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row {
-                LegalLink("《用户协议》") { doc = "用户协议" to "/terms" }
+                LegalLink(strings.text(R.string.flow_user_agreement_link)) { doc = strings.text(R.string.flow_user_agreement_title) to "/terms" }
                 Text("·", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LegalLink("《隐私政策》") { doc = "隐私政策" to "/privacy" }
+                LegalLink(strings.text(R.string.flow_privacy_policy_link)) { doc = strings.text(R.string.ui_privacy) to "/privacy" }
                 Text("·", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LegalLink("《充值服务协议》") { doc = "充值服务协议" to "/recharge-terms" }
+                LegalLink(strings.text(R.string.flow_recharge_terms_link)) { doc = strings.text(R.string.flow_recharge_terms_title) to "/recharge-terms" }
             }
         }
     }
@@ -103,6 +105,7 @@ private fun LegalLink(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun LegalDocDialog(title: String, path: String, onDismiss: () -> Unit) {
+    val strings = interfaceStrings()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -116,7 +119,7 @@ private fun LegalDocDialog(title: String, path: String, onDismiss: () -> Unit) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "关闭", tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Filled.Close, contentDescription = strings.text(R.string.chat_close), tint = MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 AndroidView(
@@ -127,7 +130,7 @@ private fun LegalDocDialog(title: String, path: String, onDismiss: () -> Unit) {
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             webViewClient = WebViewClient()
-                            loadDataWithBaseURL(null, "<meta charset=utf-8><p>本地源码预览不提供托管账号、计费或同步。自行配置 BYOK 后，数据按所选模型服务商的条款处理。</p>", "text/html", "UTF-8", null)
+                            loadDataWithBaseURL(null, "<meta charset=utf-8><p>Gravbit BYOK 使用本机保存的 API Key，直接连接 DeepSeek。</p>", "text/html", "UTF-8", null)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f),

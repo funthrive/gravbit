@@ -1,34 +1,13 @@
-# Gravbit · source-only snapshot
+# Gravbit BYOK 1.3.0
 
-Gravbit is a Kotlin/Jetpack Compose Android and React web chat client. Set up your own model credential locally using the BYOK screen. This export does not include a hosted service. Account, sync, updater, downloads and billing point to reserved non-resolving example domains and will not work. Do not enter real credentials in shared test environments.
+[下载独立安卓 APK](https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk) · [网页版](https://chatbot.funthrive.cn/byok/app) · [通用服务版](https://chatbot.funthrive.cn/dl/gravbit)
 
-## Android
+打开应用，选择中文、English 或跟随系统，输入自己的 DeepSeek API Key。密钥和会话保存在本机，模型请求直接发给 DeepSeek，费用由你的 DeepSeek 账户承担。
 
-Install JDK 17, Android SDK 35, and Gradle 8.9 locally (the binary wrapper is not included). Set `ANDROID_HOME` to the SDK directory.
+独立版可与通用服务版并装。两版数据各自保存。请从 GitHub Releases 获取独立版更新。自行编译的安装包可能使用不同签名，换包前请先导出需要的会话。
 
-```sh
-gradle :app:assembleDebug :app:testDebugUnitTest
-```
+[构建与签名信息](ANDROID-BYOK.md) · [项目主页](https://github.com/funthrive/gravbit)
 
-Output: `app/build/outputs/apk/debug/app-debug.apk`. Try a fresh emulator; do not install over a live, differently signed copy.
+## English
 
-## Web
-
-Use Node.js 24 and pnpm 11.
-
-```sh
-cd web
-pnpm install --frozen-lockfile
-pnpm test
-pnpm type
-pnpm build
-pnpm dev
-```
-
-Open [`http://127.0.0.1:8090/byok/app`](http://127.0.0.1:8090/byok/app) for a credential-free UI smoke check.
-
-## Scope
-
-This source-only export is based on the public Android and web clients plus a selected Android streaming-cadence improvement. It is not the complete Android 1.2.17 release or an official package. Static launcher/PWA branding and synthetic fixtures are included; user captures, deployment details, keys, local settings, generated binaries and Git history are not.
-
-Gravbit: [Apache-2.0](LICENSE). Web chat-demo upstream: [MIT](web/LICENSE). Third-party attributions: [NOTICE](NOTICE).
+[Download for Android](https://github.com/funthrive/gravbit/releases/download/byok-v1.3.0/Gravbit-BYOK.apk) and enter your own DeepSeek API key. The app keeps chats on this device and connects directly to DeepSeek. Usage is billed to your DeepSeek account. The hosted app and BYOK can be installed side by side with separate data.

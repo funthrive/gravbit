@@ -5,11 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/**
- * 网络层统一入口。Cookie 完全自管（见 CookieStore 注释：java.net.CookieManager 会把
- * version-0 cookie 回发成 RFC2965 带引号形态导致服务端 401），每个请求手动注入 Cookie 头，
- * 并从响应 Set-Cookie 里回写 cb_sess。
- */
+/** 独立版只向已验证的模型服务地址发送文件。 */
 object Http {
 
     /** 服务器编译期固定（章程：不显示、不可改，防钓鱼） */
@@ -40,6 +36,8 @@ object Http {
         fun text(): String = String(body, Charsets.UTF_8)
     }
 
+    // 共享页面保留原调用签名，账号接口在独立版中直接返回不可用。
+    @Suppress("UNUSED_PARAMETER")
     fun request(
         path: String,
         method: String = "GET",
@@ -51,61 +49,7 @@ object Http {
         extraHeaders: Map<String, String> = emptyMap(),
         logPath: String = path,
         sessionCookie: String? = null,
-    ): Resp = try {
-        requestImpl(path, method, bodyBytes, contentType, followRedirects, connectTimeoutMs, readTimeoutMs, extraHeaders, sessionCookie)
-    } catch (e: Exception) {
-        // R38（#050-①）：断网/DNS/TLS/5xx 读取异常一律转为可处理状态，绝不让启动路径崩
-        android.util.Log.d("GravbitNet", "request fail ${e.javaClass.simpleName} path=$logPath")
-        Resp(0, ByteArray(0), null)
-    }
-
-    private fun requestImpl(
-        path: String,
-        method: String = "GET",
-        bodyBytes: ByteArray? = null,
-        contentType: String? = null,
-        followRedirects: Boolean = true,
-        connectTimeoutMs: Int = 8_000,
-        readTimeoutMs: Int = 15_000,
-        extraHeaders: Map<String, String> = emptyMap(),
-        sessionCookie: String? = null,
-    ): Resp {
-        // This standalone client has no hosted account or service gateway.
-        if (URL(BASE).host.endsWith(".invalid")) return Resp(0, ByteArray(0), null)
-        if (sessionCookie != null && (sessionCookie.isBlank() || authCookie != sessionCookie)) {
-            return Resp(401, ByteArray(0), null)
-        }
-        val conn = URL(BASE + path).openConnection() as HttpURLConnection
-        conn.connectTimeout = connectTimeoutMs
-        conn.readTimeout = readTimeoutMs
-        conn.requestMethod = method
-        conn.instanceFollowRedirects = followRedirects
-        conn.setRequestProperty("X-Client", CLIENT_ANDROID)
-        conn.setRequestProperty("X-Client-Version", clientVersion)
-        // 手动注入会话 cookie（不经过 CookieHandler，规避 RFC2965 引号改写）
-        val cookie = sessionCookie ?: authCookie
-        if (!cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
-        for ((k, v) in extraHeaders) conn.setRequestProperty(k, v)
-        if (bodyBytes != null) {
-            conn.doOutput = true
-            if (contentType != null) conn.setRequestProperty("Content-Type", contentType)
-            conn.outputStream.use { it.write(bodyBytes) }
-        }
-        val status = conn.responseCode
-        // 回写 Set-Cookie（cb_sess；登出响应的 Max-Age=0 空值即清除）
-        if (sessionCookie == null) {
-            for (h in conn.headerFields["Set-Cookie"].orEmpty()) {
-                onSetCookie?.invoke(h)
-            }
-        }
-        val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-        val body = try {
-            stream?.use { it.readBytes() } ?: ByteArray(0)
-        } catch (_: IOException) {
-            ByteArray(0)
-        }
-        return Resp(status, body, conn.contentType, conn.getHeaderField("Retry-After"))
-    }
+    ): Resp = Resp(0, ByteArray(0), null)
 
     fun requestJson(
         path: String,
@@ -163,7 +107,15 @@ object Http {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
 
-    /** 完整自定义请求（Files API 等）：绝对 URL、可控 Cookie */
+    private fun providerConnection(absoluteUrl: String, headers: Map<String, String>): HttpURLConnection {
+        val url = URL(absoluteUrl)
+        require(ByokTransport.isProviderEndpoint(url))
+        require(headers.keys.none { it.equals("Cookie", ignoreCase = true) })
+        val connection = ByokTransport.pin(url.openConnection() as HttpURLConnection)
+        for ((name, value) in headers) connection.setRequestProperty(name, value)
+        return connection
+    }
+
     fun requestFull(
         absoluteUrl: String,
         method: String,
@@ -171,11 +123,10 @@ object Http {
         contentType: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         readTimeoutMs: Int = 60_000,
-        useCookie: Boolean = true,
     ): Resp = try {
-        requestFullImpl(absoluteUrl, method, bodyBytes, contentType, extraHeaders, readTimeoutMs, useCookie)
+        requestFullImpl(absoluteUrl, method, bodyBytes, contentType, extraHeaders, readTimeoutMs)
     } catch (e: Exception) {
-        android.util.Log.d("GravbitNet", "requestFull fail ${e.javaClass.simpleName} url=$absoluteUrl")
+        android.util.Log.d("GravbitNet", "requestFull fail ${e.javaClass.simpleName}")
         Resp(0, ByteArray(0), null)
     }
 
@@ -191,21 +142,13 @@ object Http {
         contentType: String,
         extraHeaders: Map<String, String> = emptyMap(),
         readTimeoutMs: Int = 120_000,
-        useCookie: Boolean = true,
         onProgress: ((Long) -> Unit)? = null,
         onUploadComplete: (() -> Unit)? = null,
     ): Resp = try {
-        val conn = URL(absoluteUrl).openConnection() as HttpURLConnection
+        val conn = providerConnection(absoluteUrl, extraHeaders)
         conn.connectTimeout = 10_000
         conn.readTimeout = readTimeoutMs
         conn.requestMethod = "POST"
-        for ((k, v) in extraHeaders) conn.setRequestProperty(k, v)
-        if (useCookie) {
-            conn.setRequestProperty("X-Client", CLIENT_ANDROID)
-            conn.setRequestProperty("X-Client-Version", clientVersion)
-            val cookie = authCookie
-            if (!cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
-        }
         conn.doOutput = true
         conn.setFixedLengthStreamingMode(headerBytes.size.toLong() + file.length() + footerBytes.size)
         conn.setRequestProperty("Content-Type", contentType)
@@ -238,7 +181,7 @@ object Http {
             if (bodyWriteFailed != null) {
                 android.util.Log.d(
                     "GravbitNet",
-                    "requestMultipartFile body write failed and no response url=$absoluteUrl",
+                    "requestMultipartFile body write failed and no response",
                 )
                 return Resp(0, ByteArray(0), null)
             }
@@ -246,12 +189,9 @@ object Http {
         }
         val stream = if (status in 200..299) conn.inputStream else conn.errorStream
         val body = try { stream?.use { it.readBytes() } ?: ByteArray(0) } catch (_: IOException) { ByteArray(0) }
-        for (h in conn.headerFields["Set-Cookie"].orEmpty()) {
-            if (useCookie) onSetCookie?.invoke(h)
-        }
         Resp(status, body, conn.contentType)
     } catch (e: Exception) {
-        android.util.Log.d("GravbitNet", "requestMultipartFile fail ${e.javaClass.simpleName} url=$absoluteUrl")
+        android.util.Log.d("GravbitNet", "requestMultipartFile fail ${e.javaClass.simpleName}")
         Resp(0, ByteArray(0), null)
     }
 
@@ -262,19 +202,11 @@ object Http {
         contentType: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         readTimeoutMs: Int = 60_000,
-        useCookie: Boolean = true,
     ): Resp {
-        val conn = URL(absoluteUrl).openConnection() as HttpURLConnection
+        val conn = providerConnection(absoluteUrl, extraHeaders)
         conn.connectTimeout = 10_000
         conn.readTimeout = readTimeoutMs
         conn.requestMethod = method
-        for ((k, v) in extraHeaders) conn.setRequestProperty(k, v)
-        if (useCookie) {
-            conn.setRequestProperty("X-Client", CLIENT_ANDROID)
-            conn.setRequestProperty("X-Client-Version", clientVersion)
-            val cookie = authCookie
-            if (!cookie.isNullOrBlank()) conn.setRequestProperty("Cookie", cookie)
-        }
         if (bodyBytes != null) {
             conn.doOutput = true
             if (contentType != null) conn.setRequestProperty("Content-Type", contentType)
@@ -283,9 +215,6 @@ object Http {
         val status = conn.responseCode
         val stream = if (status in 200..299) conn.inputStream else conn.errorStream
         val body = try { stream?.use { it.readBytes() } ?: ByteArray(0) } catch (_: IOException) { ByteArray(0) }
-        for (h in conn.headerFields["Set-Cookie"].orEmpty()) {
-            if (useCookie) onSetCookie?.invoke(h)
-        }
         return Resp(status, body, conn.contentType)
     }
 

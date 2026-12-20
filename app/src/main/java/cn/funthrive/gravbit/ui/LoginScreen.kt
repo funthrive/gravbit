@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun LoginScreen() {
+    val strings = interfaceStrings()
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val auth = Config.auth
@@ -85,7 +86,7 @@ fun LoginScreen() {
 
     fun submit() {
         if (!canSubmit) return
-        if (!legalAccepted) { error = "请先阅读并同意三份法律文件"; return }
+        if (!legalAccepted) { error = strings.text(R.string.ui_subscribe_legal); return }
         focus.clearFocus()
         busy = true
         error = null
@@ -97,12 +98,12 @@ fun LoginScreen() {
                     // #226（互斥模式）：登录成功即物理删除本地保存的 Key（设备上从此没有 key）
                     if (cn.funthrive.gravbit.data.ByokStore.hasKey) {
                         cn.funthrive.gravbit.data.ByokStore.exit()
-                        GravitToast.show("已清除本地保存的 Key")
+                        GravitToast.show(strings.text(R.string.ui_byok_key_cleared))
                     }
                     LegalConsent.accept(legalContext)
                     Session.onLoginSuccess()
                 }
-                is Api.Result.Err -> error = authErrorText(r.code, r.message)
+                is Api.Result.Err -> error = authErrorText(strings, r.code, r.message)
             }
         }
     }
@@ -130,7 +131,8 @@ fun LoginScreen() {
             contentScale = ContentScale.Fit,
             modifier = Modifier.width(190.dp),
         )
-        Spacer(Modifier.height(28.dp))
+        InterfaceLanguageMenu(Modifier.align(Alignment.End))
+        Spacer(Modifier.height(14.dp))
 
         if (Session.loginNotice != null) {
             Text(
@@ -154,12 +156,12 @@ fun LoginScreen() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { step = 1; error = null }) { Text("修改") }
+                    TextButton(onClick = { step = 1; error = null }) { Text(strings.text(R.string.ui_edit)) }
                 }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; error = null },
-                    label = { Text("密码") },
+                    label = { Text(strings.text(R.string.ui_password)) },
                     singleLine = true,
                     enabled = !busy,
                     visualTransformation = PasswordVisualTransformation(),
@@ -177,18 +179,18 @@ fun LoginScreen() {
                     label = {
                         Text(
                             when {
-                                emailOn && phoneOn -> "账号"
-                                phoneOn -> "手机号"
-                                else -> "账号"
+                                emailOn && phoneOn -> strings.text(R.string.ui_account)
+                                phoneOn -> strings.text(R.string.ui_phone)
+                                else -> strings.text(R.string.ui_account)
                             },
                         )
                     },
                     placeholder = {
                         Text(
                             when {
-                                emailOn && phoneOn -> "手机号或邮箱"
-                                phoneOn -> "11 位大陆手机号"
-                                else -> "手机号或邮箱"
+                                emailOn && phoneOn -> strings.text(R.string.ui_phone_or_email)
+                                phoneOn -> strings.text(R.string.ui_china_mobile)
+                                else -> strings.text(R.string.ui_phone_or_email)
                             },
                         )
                     },
@@ -199,9 +201,9 @@ fun LoginScreen() {
                         if (identifier.isNotBlank() && !identifierOk) {
                             Text(
                                 when {
-                                    phoneOn && emailOn -> "请输入 11 位大陆手机号或有效邮箱"
-                                    phoneOn -> "请输入 11 位大陆手机号"
-                                    else -> "请输入有效邮箱"
+                                    phoneOn && emailOn -> strings.text(R.string.ui_identifier_required)
+                                    phoneOn -> strings.text(R.string.ui_china_mobile_required)
+                                    else -> strings.text(R.string.ui_email_required)
                                 },
                             )
                         }
@@ -216,7 +218,7 @@ fun LoginScreen() {
             }
         } else {
             Text(
-                if (qqOn) "请使用 QQ 登录" else "当前登录方式暂不可用，请稍后再试",
+                if (qqOn) strings.text(R.string.ui_qq_use) else strings.text(R.string.ui_signin_unavailable),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -237,7 +239,7 @@ fun LoginScreen() {
             // #226：登录前知情提示——本地存有 Key 时，登录账号会物理删除它（互斥模式）
             if (cn.funthrive.gravbit.data.ByokStore.hasKey) {
                 Text(
-                    "登录账号将清除本地保存的 Key",
+                    strings.text(R.string.ui_byok_signin_clears),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -255,7 +257,7 @@ fun LoginScreen() {
                     if (busy) {
                         BusyMark(modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
                     } else {
-                        Text("登录")
+                        Text(strings.text(R.string.ui_sign_in))
                     }
                 }
             } else {
@@ -264,20 +266,20 @@ fun LoginScreen() {
                     enabled = identifierOk,
                     modifier = Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp),
                 ) {
-                    Text("下一步")
+                    Text(strings.text(R.string.ui_next))
                 }
             }
         }
 
         if (qqOn) {
             OutlinedButton(
-                onClick = { if (legalAccepted) { showQq = true; error = null } else error = "请先阅读并同意三份法律文件" },
+                onClick = { if (legalAccepted) { showQq = true; error = null } else error = strings.text(R.string.ui_subscribe_legal) },
                 enabled = !busy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = if (step == 2) 10.dp else 8.dp)
                     .height(48.dp),
-            ) { Text("QQ 登录") }
+            ) { Text(strings.text(R.string.ui_qq_sign_in)) }
         }
 
         if (qqMsg != null) {
@@ -298,10 +300,10 @@ fun LoginScreen() {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (emailOn) {
-                        AuthLink("忘记密码") { Session.navigate(Screen.ForgotReset) }
+                        AuthLink(strings.text(R.string.ui_forgot_password)) { Session.navigate(Screen.ForgotReset) }
                         Text("·", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    AuthLink("申诉找回密码") {
+                    AuthLink(strings.text(R.string.ui_password_appeal)) {
                         runCatching {
                             legalContext.startActivity(
                                 android.content.Intent(
@@ -309,10 +311,10 @@ fun LoginScreen() {
                                     android.net.Uri.parse(cn.funthrive.gravbit.net.Http.BASE + "/appeal"),
                                 )
                             )
-                        }.onFailure { GravitToast.show("无法打开浏览器") }
+                        }.onFailure { GravitToast.show(strings.text(R.string.ui_browser_unavailable)) }
                     }
                 }
-                TextButton(onClick = { step = 1; error = null }) { Text("上一步") }
+                TextButton(onClick = { step = 1; error = null }) { Text(strings.text(R.string.ui_back)) }
             }
         } else {
             Row(
@@ -320,10 +322,10 @@ fun LoginScreen() {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AuthLink("注册新账号") { Session.navigate(Screen.Register) }
+                AuthLink(strings.text(R.string.ui_register)) { Session.navigate(Screen.Register) }
                 if (Config.byokEnabled) {
                     Text("·", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AuthLink("自带 Key") { Session.navigate(Screen.ByokSetup) }
+                    AuthLink(strings.text(R.string.ui_byok)) { Session.navigate(Screen.ByokSetup) }
                 }
             }
         }
@@ -334,7 +336,7 @@ fun LoginScreen() {
             mode = "login",
             onTicket = { ticket ->
                 // 后端同时下发 qq_ticket 的登录回调：当前契约没有 ticket 换会话端点，保留提示。
-                qqMsg = "QQ 登录已完成授权，请在网页端完成登录后返回"
+                qqMsg = strings.text(R.string.ui_qq_authorized)
                 showQq = false
                 android.util.Log.d("GravbitAuth", "qq login ticket len=${ticket.length}")
             },
@@ -345,7 +347,7 @@ fun LoginScreen() {
                     showQq = false
                     Session.onLoginSuccess()
                 } else {
-                    qqMsg = "QQ 登录未完成，请重试"
+                    qqMsg = strings.text(R.string.ui_qq_incomplete)
                 }
             },
             onDismiss = { showQq = false },

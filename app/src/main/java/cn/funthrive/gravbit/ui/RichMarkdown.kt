@@ -1,5 +1,6 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -253,6 +254,7 @@ internal fun RichTable(
     selectionBinding: TextSelectionBinding? = null,
     content: PreparedTable = remember(table, style, citeResolver) { prepareTable(table, style, citeResolver) },
 ) {
+    val strings = interfaceStrings()
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
     val headerBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
     val stripe = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.022f)
@@ -278,13 +280,13 @@ internal fun RichTable(
                 context.contentResolver.openOutputStream(uri)?.use {
                     it.write(("\uFEFF" + p.first).toByteArray(Charsets.UTF_8))
                 } ?: error("open failed")
-            }.onSuccess { GravitToast.show("表格已下载") }
-                .onFailure { GravitToast.show("下载失败") }
+            }.onSuccess { GravitToast.show(strings.text(R.string.advanced_table_saved)) }
+                .onFailure { GravitToast.show(strings.text(R.string.advanced_download_failed)) }
         }
     }
     fun copyTable() {
         clipboard.setText(AnnotatedString(table.toTsv()))
-        GravitToast.show("表格已复制")
+        GravitToast.show(strings.text(R.string.advanced_table_copied))
     }
     fun downloadTable() {
         val name = "表格-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(java.util.Date()) + ".csv"
@@ -317,7 +319,7 @@ internal fun RichTable(
         ) {
             if (showToolbar) {
                 TableToolbar(
-                    label = "表格",
+                    label = strings.text(R.string.advanced_table),
                     onCopy = { copyTable() },
                     onDownload = { downloadTable() },
                     onExpand = { zoom = true },
@@ -363,7 +365,7 @@ internal fun RichTable(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (expanded) "收起" else "展开全部（${table.rows.size} 行）",
+                            if (expanded) strings.text(R.string.export_ui_table_collapse) else strings.text(R.string.advanced_table_expand, table.rows.size),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -381,6 +383,7 @@ private fun TableToolbar(
     onDownload: () -> Unit,
     onExpand: () -> Unit,
 ) {
+    val strings = interfaceStrings()
     Row(
         Modifier
             .fillMaxWidth()
@@ -390,17 +393,17 @@ private fun TableToolbar(
     ) {
         Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
-        TableIconButton("复制表格", {
+        TableIconButton(strings.text(R.string.advanced_table_copy), {
             cn.funthrive.gravbit.ui.icons.IconLine.IcCopyLines(
                 Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }, onCopy)
-        TableIconButton("下载表格", {
+        TableIconButton(strings.text(R.string.advanced_table_download), {
             cn.funthrive.gravbit.ui.icons.IconLine.IcDownload(
                 Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }, onDownload)
-        TableIconButton("放大表格", {
+        TableIconButton(strings.text(R.string.advanced_table_zoom), {
             cn.funthrive.gravbit.ui.icons.IconLine.IcExpand(
                 Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -433,6 +436,7 @@ private fun TableZoomDialog(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = interfaceStrings()
     val context = LocalContext.current
     val activity = context as? Activity
     var landscape by remember { mutableStateOf(true) }
@@ -453,23 +457,23 @@ private fun TableZoomDialog(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TableIconButton("返回", {
+                    TableIconButton(strings.text(R.string.flow_back), {
                         cn.funthrive.gravbit.ui.icons.IconLine.IcChevronLeft(
                             Modifier.size(22.dp), MaterialTheme.colorScheme.onSurface,
                         )
                     }, onDismiss)
                     Spacer(Modifier.weight(1f))
-                    TableIconButton("复制表格", {
+                    TableIconButton(strings.text(R.string.advanced_table_copy), {
                         cn.funthrive.gravbit.ui.icons.IconLine.IcCopyLines(
                             Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface,
                         )
                     }, onCopy)
-                    TableIconButton("下载表格", {
+                    TableIconButton(strings.text(R.string.advanced_table_download), {
                         cn.funthrive.gravbit.ui.icons.IconLine.IcDownload(
                             Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface,
                         )
                     }, onDownload)
-                    TableIconButton("横竖屏切换", {
+                    TableIconButton(strings.text(R.string.advanced_table_rotate), {
                         cn.funthrive.gravbit.ui.icons.IconLine.IcRotate(
                             Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface,
                         )
@@ -575,6 +579,7 @@ internal fun RichCodeBlock(
     style: TextStyle,
     selectionBinding: TextSelectionBinding? = null,
 ) {
+    val strings = interfaceStrings()
     val clipboard = LocalClipboardManager.current
     val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
     val dark = cn.funthrive.gravbit.ui.theme.LocalGravbitDark.current
@@ -599,18 +604,18 @@ internal fun RichCodeBlock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                lang?.trim()?.takeIf { it.isNotBlank() } ?: "代码",
+                lang?.trim()?.takeIf { it.isNotBlank() } ?: strings.text(R.string.advanced_code),
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
-            TableIconButton("复制代码", {
+            TableIconButton(strings.text(R.string.advanced_code_copy), {
                 cn.funthrive.gravbit.ui.icons.IconLine.IcCopyLines(
                     Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }) {
                 clipboard.setText(AnnotatedString(code))
-                GravitToast.show("已复制")
+                GravitToast.show(strings.text(R.string.chat_copied))
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(divider))

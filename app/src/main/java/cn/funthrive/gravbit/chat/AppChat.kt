@@ -333,7 +333,8 @@ object AppChat {
     ): Unit = synchronized(accountStoreLock) {
         if (streamingId != null || (text.isBlank() && images.none { it.state == "ready" })) return
         // ChatEngine saves the first turn before starting the request.
-        val s = activeSession() ?: createSession(saveEmpty = false)
+        val previousSession = activeSession()
+        val s = previousSession ?: createSession(saveEmpty = false)
         val source = store
         val byok = ByokStore.isByok
         val cookie = if (byok) null else Http.authCookie?.takeIf { it.isNotBlank() }
@@ -346,7 +347,7 @@ object AppChat {
         streamOwner = owner
         lastError = null
         streamingId = s.id
-        onAccepted()
+        val confirmation = cn.funthrive.gravbit.data.ConfirmedDraftSend()
         val task = ChatEngine.send(
             ioScope,
             s, text.trim(), model, thinking, search, images, appendUser, prefix, byok, cookie, requestId,
@@ -354,20 +355,38 @@ object AppChat {
                 onStart = { record ->
                     synchronized(accountStoreLock) {
                         if (streamOwner !== owner) return@synchronized false
+                        val previousMessages = s.messages.toList()
+                        val previousCurrent = s.currentMessageId
+                        val previousTitle = s.title
+                        val previousUpdated = s.updatedAt
                         record()
-                        source.save(s).also {
-                            // 两条新消息入列后通知会话视图，流式增量仍只刷新对应的回答。
+                        if (source.save(s)) {
+                            confirmation.recordStorageResult(true)
                             s.bumpRevision()
                             publishedTitle = s.title
                             refresh(s)
+                            true
+                        } else {
+                            s.replaceMessages(previousMessages)
+                            s.currentMessageId = previousCurrent
+                            s.title = previousTitle
+                            s.updatedAt = previousUpdated
+                            false
                         }
                     }
                 },
                 beforeRequest = {
+                    val owned = withContext(Dispatchers.Main.immediate) {
+                        synchronized(accountStoreLock) {
+                            val current = streamOwner === owner && source === store
+                            confirmation.acknowledge(current, onAccepted)
+                            confirmation.canDispatch(current)
+                        }
+                    }
                     // Only the network requests for the same conversation need to be ordered.
-                    precedingStops.isEmpty() || withTimeoutOrNull(8_000L) {
+                    owned && (precedingStops.isEmpty() || withTimeoutOrNull(8_000L) {
                         precedingStops.awaitAll().all { it }
-                    } == true
+                    } == true)
                 },
                 onConnection = { connection ->
                     synchronized(accountStoreLock) {
@@ -410,16 +429,22 @@ object AppChat {
                 onError = { status, code, message, notice ->
                     synchronized(accountStoreLock) {
                         if (streamOwner !== owner) return@synchronized
-                        persistNow(s)
+                        if (code != "LOCAL_SAVE") persistNow(s)
+                        else if (previousSession == null && s.messages.isEmpty()) {
+                            sessions = sessions.filterNot { it.id == s.id }
+                            if (activeId == s.id) activeId = null
+                        }
                         clearStreamState()
-                        if (status == 401 && !byok && Http.authCookie == cookie) {
+                        if (status == 401 && code != "BYOK_NO_KEY" && !byok && Http.authCookie == cookie) {
                             cn.funthrive.gravbit.ui.Session.handleAuthExpired()
                         } else {
-                            val effectiveCode = if (status == 429 || status == 503) "SERVER_BUSY" else code
+                            val issue = if (byok || code == "BYOK_NO_KEY") cn.funthrive.gravbit.data.ByokIssue.classify(status, code) else null
+                            val effectiveCode = issue?.let { "BYOK_" + it.name }
+                                ?: if (status == 429 || status == 503) "SERVER_BUSY" else code
                             lastError = ChatError(
                                 code = effectiveCode,
                                 message = if (status == 401 && byok) "API Key 无效，请在自带 Key 模式更换" else message,
-                                notice = notice,
+                                notice = if (issue == null) notice else null,
                             )
                         }
                     }
