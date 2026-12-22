@@ -19,6 +19,10 @@
 | 直接使用自己的 API Key | [下载 Android 独立版](https://github.com/funthrive/gravbit/releases/latest/download/Gravbit-BYOK.apk) · [下载独立网页包](https://github.com/funthrive/gravbit/releases/latest/download/Gravbit-Web.zip) |
 | 只想查看备份 | 打开独立版，选择「免密钥查看或导入历史」，在设置中导入 ZIP |
 
+## 连续语音
+
+输入框为空时点波形按钮，选择「开始通话」。说完会自动发送，朗读结束后继续听。点「打断」可立即接话。切到后台会停止收音。语音服务按用量计费。
+
 ## 自带 API Key
 
 1. 打开 Android 独立版。使用网页包时，解压后运行 `node scripts/serve.mjs`，打开 [本机页面](http://127.0.0.1:8090/)。

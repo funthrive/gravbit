@@ -37,3 +37,10 @@ corepack pnpm start
 网页可执行 `corepack pnpm type` 与 `corepack pnpm test`。完成独立网页构建后，如已安装 Python Playwright 和 Chromium，可在 `web/` 运行 `python tests/standalone-smoke.py` 验证离线导入与导出。
 
 GitHub 发布页附有 SHA-256 清单。Android BYOK 的签名证书 SHA-256 为 `08a80eb96804c744c07c77559d16bfebddb775df7e46106daae14956f2bf2d39`。
+
+
+### 语音与照片验证
+
+通话使用 DeepSeek [语音识别](https://api-docs.deepseek.com/zh-cn/guides/asr/)和[语音合成](https://api-docs.deepseek.com/zh-cn/guides/tts/)接口。账户服务需支持这两个工具和 PCM 流式音频。断句在本地处理。[Android 依赖说明](../android-shared/libs/README.md)。
+
+在 `web/` 目录用 `python tests/voice-smoke.py path/to/speech.wav` 运行语音测试，输入为 16 kHz、单声道、16 位人声样本。测试使用虚拟麦克风和模拟接口。`python tests/photo-smoke.py` 核对八种 EXIF 方向，额外需要 Pillow。两项测试均需 Python Playwright 和 Chromium。

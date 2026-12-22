@@ -12,3 +12,14 @@ license notice in web/src/assets/pdf/worker.mjs.
 
 The Apache License grants no rights to use the Gravbit name or logo
 beyond the uses permitted by section 6 of the license.
+
+Voice activity detection
+
+Android VAD 2.0.10, copyright 2023 Georgiy Konovalov.
+https://github.com/gkonovalov/android-vad
+See android-shared/libs/android-vad-LICENSE.md and webrtc-vad-LICENSE.txt.
+The native WebRTC components are included without modification.
+
+The web frontend uses @ozymandiasthegreat/vad 2.0.7, a WebAssembly build of libfvad.
+https://github.com/OzymandiasTheGreat/libfvad-wasm
+See web/third-party/libfvad/LICENSE and PATENTS for the upstream notices.

@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
-import android.graphics.Rect
 import android.os.Build
 import java.io.ByteArrayOutputStream
 
@@ -61,8 +60,9 @@ object ImagePrep {
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-        val w = bounds.outWidth
-        val h = bounds.outHeight
+        val orientation = PhotoPixels.orientation(raw)
+        val w = orientation.width(bounds.outWidth, bounds.outHeight)
+        val h = orientation.height(bounds.outWidth, bounds.outHeight)
         if (w <= 0 || h <= 0) throw TooLarge("无法识别图片格式")
 
         // A-21：#017 审计修复——与 Web 同口径 ratio=h/w（纵向）；宽幅横图不再误判长图
@@ -70,14 +70,14 @@ object ImagePrep {
         val isLong = verticalRatio > LONG_RATIO || h > LONG_HEIGHT
         // R31（#038-⑧）：长图先缩宽到 8192 再切分（超宽不再整体压 2048）
         if (isLong) {
-            if (w <= MAX_SIDE) return sliceLong(raw, w, h)
+            if (w <= MAX_SIDE) return sliceLong(raw, w, h, orientation)
             // 超宽长图：逐片解码后缩到 8192 宽再切（不整图缩放，避免 OOM）
-            return sliceLongWide(raw, w, h, MAX_SIDE)
+            return sliceLongWide(raw, w, h, MAX_SIDE, orientation)
         }
 
         // 非长图：≤2048 原样直传
         val maxSide = maxOf(w, h)
-        if (maxSide <= TARGET_SIDE) {
+        if (maxSide <= TARGET_SIDE && orientation == PhotoOrientation.NORMAL) {
             return listOf(Prepared(raw, bounds.outMimeType ?: guessMime(raw), "原样"))
         }
         var sample = 1
@@ -96,6 +96,7 @@ object ImagePrep {
             if (scaled !== bmp) bmp.recycle()
             bmp = scaled
         }
+        bmp = PhotoPixels.upright(bmp, orientation)
         val bytes = compress(bmp)
         android.util.Log.d("GravbitImgPrep", "photo src=${w}x$h -> ${bmp.width}x${bmp.height} bytes=${bytes.size}")
         bmp.recycle()
@@ -106,7 +107,7 @@ object ImagePrep {
      * R31（#038-⑧）：超宽长图（w>8192）——逐片解码原图区域，缩到 8192 宽后压缩；
      * 片高目标 2048（<4096 契约上限）以控制内存，片间重叠按比例换算 60px。
      */
-    private fun sliceLongWide(raw: ByteArray, w: Int, h: Int, targetW: Int): List<Prepared> {
+    private fun sliceLongWide(raw: ByteArray, w: Int, h: Int, targetW: Int, orientation: PhotoOrientation): List<Prepared> {
         val scale = targetW.toFloat() / w
         val tSliceH = minOf(2048, targetW * 3)
         val srcSliceH = kotlin.math.ceil(tSliceH / scale).toInt().coerceAtLeast(256)
@@ -118,7 +119,7 @@ object ImagePrep {
         var top = 0
         while (top < h) {
             val bottom = minOf(h, top + srcSliceH)
-            val bmp = dec.decodeRegion(Rect(0, top, w, bottom), BitmapFactory.Options())
+            val bmp = decodeBand(dec, orientation, top, bottom)
                 ?: throw TooLarge("切片解码失败")
             val th = ((bottom - top) * scale).toInt().coerceAtLeast(1)
             val scaled = Bitmap.createScaledBitmap(bmp, targetW, th, true)
@@ -138,12 +139,12 @@ object ImagePrep {
     }
 
     /** 长图纵向切分：片高=min(4096, 宽×3)，重叠 60px，宽度不变 */
-    private fun sliceLong(raw: ByteArray, w: Int, h: Int): List<Prepared> {
+    private fun sliceLong(raw: ByteArray, w: Int, h: Int, orientation: PhotoOrientation): List<Prepared> {
         val sliceH = minOf(SLICE_MAX_H, maxOf(256, w * 3))
         if (h <= sliceH) {
             val dec = BitmapRegionDecoder.newInstance(raw, 0, raw.size, false)
                 ?: throw TooLarge("解码失败")
-            val bmp = dec.decodeRegion(Rect(0, 0, w, h), BitmapFactory.Options())
+            val bmp = decodeBand(dec, orientation, 0, h)
                 ?: throw TooLarge("解码失败")
             dec.recycle()
             val bytes = compress(bmp)
@@ -165,7 +166,7 @@ object ImagePrep {
         }
         val out = ArrayList<Prepared>(rects.size)
         for ((top, bottom) in rects) {
-            val bmp = dec.decodeRegion(Rect(0, top, w, bottom), BitmapFactory.Options())
+            val bmp = decodeBand(dec, orientation, top, bottom)
                 ?: throw TooLarge("切片解码失败")
             val bytes = compress(bmp)
             out.add(Prepared(bytes, webpMime(), "长图切片 ${top}..$bottom"))
@@ -178,6 +179,23 @@ object ImagePrep {
                 rects.joinToString(";") { (a, b) -> "[0,${a},$w,$b]" },
         )
         return out
+    }
+
+    private fun decodeBand(
+        decoder: BitmapRegionDecoder,
+        orientation: PhotoOrientation,
+        top: Int,
+        bottom: Int,
+    ): Bitmap? {
+        val crop = PhotoPixels.rect(orientation, decoder.width, decoder.height, top, bottom)
+        val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+        // Avoid doubling peak memory while rotating high-resolution bands.
+        if (orientation != PhotoOrientation.NORMAL) {
+            while (crop.width().toLong() * crop.height() / opts.inSampleSize /
+                opts.inSampleSize > 12_000_000L
+            ) opts.inSampleSize = opts.inSampleSize * 2
+        }
+        return decoder.decodeRegion(crop, opts)?.let { PhotoPixels.upright(it, orientation) }
     }
 
     private fun webpMime(): String =

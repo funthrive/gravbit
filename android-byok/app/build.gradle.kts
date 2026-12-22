@@ -11,6 +11,7 @@ android {
         java.srcDir("../../android-shared/src/main/java")
         res.srcDir("../../android-shared/src/main/res")
         assets.srcDir("../../android-shared/src/main/assets")
+        jniLibs.srcDir("../../android-shared/src/main/jniLibs")
     }
     sourceSets["test"].apply {
         java.srcDir("../../android-shared/src/test/java")
@@ -22,8 +23,8 @@ android {
         buildConfigField("boolean", "STANDALONE", "true")
         minSdk = 24
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.3.1-byok"
+        versionCode = 22
+        versionName = "1.3.2-byok"
     }
 
     buildTypes {
@@ -65,6 +66,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     // 相机与设备端公式的 SVG 光栅化
     implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.2")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")

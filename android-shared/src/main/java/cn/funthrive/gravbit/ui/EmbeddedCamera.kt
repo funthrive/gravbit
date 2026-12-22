@@ -2,6 +2,9 @@ package cn.funthrive.gravbit.ui
 
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.OrientationEventListener
+import android.view.Surface as DisplayRotation
+import cn.funthrive.gravbit.chat.PhotoOrientation
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -44,6 +47,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,6 +76,7 @@ fun EmbeddedCameraPanel(
     switchLensEnabled: Boolean = true,
 ) {
     val ctx = LocalContext.current
+    val english = interfaceIsEnglish()
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var lensFacing by remember(initialFrontCamera) {
@@ -83,6 +89,24 @@ fun EmbeddedCameraPanel(
     var zoomRatio by remember { mutableFloatStateOf(1f) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    var takingPhoto by remember { mutableStateOf(false) }
+    val latestRotation = remember { intArrayOf(-1) }
+    val activeCapture = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(previewView) {
+        val view = previewView
+        val rotationListener = object : OrientationEventListener(ctx.applicationContext) {
+            override fun onOrientationChanged(angle: Int) {
+                if (angle !in 0..359) return
+                latestRotation[0] = PhotoOrientation.shutterRotation(
+                    angle,
+                    view?.display?.rotation ?: DisplayRotation.ROTATION_0,
+                    latestRotation[0].takeIf { it >= 0 },
+                )
+            }
+        }
+        if (view != null && rotationListener.canDetectOrientation()) rotationListener.enable()
+        onDispose { rotationListener.disable() }
+    }
 
     LaunchedEffect(lensFacing, previewView) {
         val pv = previewView ?: return@LaunchedEffect
@@ -94,6 +118,7 @@ fun EmbeddedCameraPanel(
             }
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(pv.surfaceProvider) }
             val cap = ImageCapture.Builder()
+                .setTargetRotation(pv.display?.rotation ?: DisplayRotation.ROTATION_0)
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .build()
             p.unbindAll()
@@ -119,6 +144,7 @@ fun EmbeddedCameraPanel(
 
     DisposableEffect(Unit) {
         onDispose {
+            activeCapture.set(false)
             runCatching { provider?.unbindAll() }
             camera = null
             capture = null
@@ -141,7 +167,11 @@ fun EmbeddedCameraPanel(
         val cap = capture
         if (cap == null) {
             onError("相机尚未就绪")
-        } else {
+        } else if (!takingPhoto) {
+            takingPhoto = true
+            // Re-read the actual display at shutter time, including rotation-locked windows.
+            cap.targetRotation = latestRotation[0].takeIf { it >= 0 }
+                ?: previewView?.display?.rotation ?: DisplayRotation.ROTATION_0
             val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
             val f = File(dir, "shot_" + System.currentTimeMillis() + ".jpg")
             val opt = ImageCapture.OutputFileOptions.Builder(f).build()
@@ -150,10 +180,15 @@ fun EmbeddedCameraPanel(
                 ContextCompat.getMainExecutor(ctx),
                 object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                        onCaptured(Uri.fromFile(f))
+                        takingPhoto = false
+                        if (activeCapture.get() && cap === capture) onCaptured(Uri.fromFile(f))
+                        else f.delete()
                     }
 
                     override fun onError(exc: ImageCaptureException) {
+                        takingPhoto = false
+                        f.delete()
+                        if (!activeCapture.get() || cap !== capture) return
                         android.util.Log.e("GravbitCam", "capture fail", exc)
                         onError("拍照失败，请重试")
                     }
@@ -232,11 +267,12 @@ fun EmbeddedCameraPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Filled.Close, contentDescription = "关闭相机", tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = if (english) "Close camera" else "关闭相机", tint = Color.White)
                 }
-                Text("拍照", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Text(if (english) "Camera" else "拍照", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 if (switchLensEnabled) IconButton(
+                    enabled = !takingPhoto,
                     onClick = {
                         lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                             CameraSelector.LENS_FACING_FRONT
@@ -245,7 +281,7 @@ fun EmbeddedCameraPanel(
                         }
                     },
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "切换前后摄", tint = Color.White)
+                    Icon(Icons.Filled.Refresh, contentDescription = if (english) "Switch camera" else "切换前后摄", tint = Color.White)
                 }
             }
             if (errorText != null) {
@@ -269,7 +305,8 @@ fun EmbeddedCameraPanel(
                     color = Color.White,
                     modifier = Modifier
                         .size(50.dp)
-                        .clickable { doCapture() },
+                        .semantics { contentDescription = if (english) "Take photo" else "拍照" }
+                        .clickable(enabled = !takingPhoto && capture != null) { doCapture() },
                 ) { }
             }
         }

@@ -13,6 +13,11 @@ html = html.replace('__APPLICATION_VERSION__', version).replace('__BUILD_TIME__'
 
 writeFileSync(file, html)
 
+const voiceLicenses = path.resolve('third-party/libfvad')
+for (const name of ['LICENSE', 'PATENTS']) {
+  writeFileSync(path.resolve(dist, 'libfvad-' + name + '.txt'), readFileSync(path.join(voiceLicenses, name)))
+}
+
 // Only pre-cache the anonymous build. Hosted HTML can contain account-specific bootstrap data.
 if (dist === 'dist-self-hosted') {
   const assets = readdirSync(dist, { recursive: true, withFileTypes: true })

@@ -62,6 +62,8 @@ export const createConfig = ({
     parser: { 'css/module': { namedExports: false } },
     generator: { 'css/module': { localIdentName: '[local]-[hash:6]' } },
     rules: [
+      // AudioWorkletProcessor exists only in the worklet realm. Keep this file out of the app bundle.
+      { test: /call-frames\.js$/, type: 'asset/resource', generator: { filename: 'static/js/voice-frames.[contenthash:8].js' } },
       {
         test: /[\\/]pdfjs-dist[\\/]build[\\/]pdf\.mjs$/,
         loader: path.resolve(root, 'scripts/pdf-browser.cjs'),
@@ -70,7 +72,7 @@ export const createConfig = ({
       { test: /\.css$/, exclude: /\.module\.css$/, type: 'css', use: [cssLoader] },
       {
         test: /\.(j|t)sx?$/,
-        exclude: /[\\/]node_modules[\\/]/,
+        exclude: [/[\\/]node_modules[\\/]/, /call-frames\.js$/],
         loader: 'builtin:swc-loader',
         options: {
           jsc: {

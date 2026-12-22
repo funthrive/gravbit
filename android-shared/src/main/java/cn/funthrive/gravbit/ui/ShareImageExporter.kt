@@ -1,5 +1,7 @@
 package cn.funthrive.gravbit.ui
 
+import cn.funthrive.gravbit.chat.PhotoPixels
+
 import android.content.Context
 import cn.funthrive.gravbit.R
 import android.graphics.Bitmap
@@ -455,7 +457,10 @@ internal object ShareImageExporter {
                 return
             }
             var sample = 1
-            while (options.outWidth / (sample * 2) >= CONTENT_WIDTH) sample *= 2
+            val orientation = PhotoPixels.orientation(file.path)
+            val displayWidth = orientation.width(options.outWidth, options.outHeight)
+            val displayHeight = orientation.height(options.outWidth, options.outHeight)
+            while (displayWidth / (sample * 2) >= CONTENT_WIDTH) sample *= 2
             val sliceHeight = (PAGE_HEIGHT - FOOTER - HEADER - 48) * sample
             val decoder = if (Build.VERSION.SDK_INT >= 29) {
                 runCatching { android.graphics.BitmapRegionDecoder.newInstance(file.path, false) }.getOrNull()
@@ -463,15 +468,16 @@ internal object ShareImageExporter {
             try {
                 if (decoder != null) {
                     var top = 0
-                    while (top < options.outHeight) {
-                        val bottom = minOf(options.outHeight, top + sliceHeight)
-                        val bitmap = decoder.decodeRegion(Rect(0, top, options.outWidth, bottom), BitmapFactory.Options().apply { inSampleSize = sample })
-                        emitBitmap(bitmap)
+                    while (top < displayHeight) {
+                        val bottom = minOf(displayHeight, top + sliceHeight)
+                        val crop = PhotoPixels.rect(orientation, options.outWidth, options.outHeight, top, bottom)
+                        val bitmap = decoder.decodeRegion(crop, BitmapFactory.Options().apply { inSampleSize = sample })
+                        emitBitmap(PhotoPixels.upright(bitmap, orientation))
                         top = bottom
                     }
                 } else {
                     val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-                    if (bitmap != null) emitBitmap(bitmap)
+                    if (bitmap != null) emitBitmap(PhotoPixels.upright(bitmap, orientation))
                     else emitText(strings.text(R.string.export_ui_image_error_name, ref.name), secondary = true, size = 30f, bubble = true, gapAfter = 36)
                 }
             } finally {

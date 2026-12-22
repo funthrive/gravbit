@@ -1,3 +1,4 @@
+import { VoiceCallLayer } from '../components/chatInput/VoiceCall.js'
 import { useEffect, useState } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { useSettings } from '../services/settings.js'
@@ -276,6 +277,7 @@ export const App = () => {
         </main>
         <SearchPanel />
       </div>
+      <VoiceCallLayer />
       <SettingsDialog />
       <SharePreview />
       <Toast />

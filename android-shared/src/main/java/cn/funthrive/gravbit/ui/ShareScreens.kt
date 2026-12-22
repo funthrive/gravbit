@@ -1,6 +1,7 @@
 package cn.funthrive.gravbit.ui
 
 import cn.funthrive.gravbit.R
+import cn.funthrive.gravbit.chat.PhotoPixels
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -237,9 +238,14 @@ private fun ShareImage(ref: ShareImageRef) {
             val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(path, options)
             var sample = 1
-            while (options.outWidth / (sample * 2) >= 1080) sample *= 2
+            val orientation = PhotoPixels.orientation(path)
+            val displayWidth = orientation.width(options.outWidth, options.outHeight)
+            while (displayWidth / (sample * 2) >= 1080 ||
+                options.outWidth.toLong() * options.outHeight / sample / sample > 8_000_000
+            ) sample *= 2
             val decoded = runCatching {
                 android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?.let { PhotoPixels.upright(it, orientation) }
             }.getOrNull()
             file to decoded
         }

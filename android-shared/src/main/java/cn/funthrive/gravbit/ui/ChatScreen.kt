@@ -208,6 +208,7 @@ import cn.funthrive.gravbit.chat.ChatMessage
 import cn.funthrive.gravbit.chat.AttImage
 import cn.funthrive.gravbit.chat.Citation
 import cn.funthrive.gravbit.chat.ImagePrep
+import cn.funthrive.gravbit.chat.PhotoPixels
 import cn.funthrive.gravbit.chat.Fragment
 import cn.funthrive.gravbit.chat.Role
 import cn.funthrive.gravbit.chat.MsgStatus
@@ -1007,7 +1008,7 @@ private fun HomeContent(
     var prevStream by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(AppChat.streamingId) {
         val cur = AppChat.streamingId
-        if (prevStream != null && cur == null && cn.funthrive.gravbit.data.AutoRead.enabled) {
+        if (prevStream != null && cur == null && VoiceCalls.allowOrdinaryRead(prevStream) && cn.funthrive.gravbit.data.AutoRead.enabled) {
             val last = AppChat.activeSession()?.messages?.lastOrNull()
             if (last != null && last.role == Role.ASSISTANT && last.status == MsgStatus.FINISHED) {
                 TtsHelper.speak(autoReadCtx, ChatSanitize.sanitize(Archive.replyText(last)))
@@ -3200,7 +3201,7 @@ internal fun decodeSampledUri(context: android.content.Context, uri: Uri, maxPx:
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, opts)
-    }
+    }?.let { PhotoPixels.upright(it, PhotoPixels.orientation(context, uri)) }
 }
 
 /** 本地 Uri 缩略图：按目标边长采样解码。 */
@@ -3261,6 +3262,7 @@ private fun decodeSampledBytes(bytes: ByteArray, maxPx: Int): android.graphics.B
     ) sample *= 2
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        ?.let { PhotoPixels.upright(it, PhotoPixels.orientation(bytes)) }
 }
 
 internal fun attachmentThumbFile(context: android.content.Context, fileId: String): java.io.File {
@@ -3288,7 +3290,7 @@ private fun rememberSentThumb(fileId: String?, uriStr: String?, maxPx: Int = 320
             if (bmp == null && !fileId.isNullOrBlank()) {
                 val f = attachmentThumbFile(context, fileId)
                 bmp = if (f.exists()) {
-                    runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                    runCatching { decodeSampledUri(context, Uri.fromFile(f), maxPx) }.getOrNull()
                 } else if (cn.funthrive.gravbit.data.ByokStore.isByok) {
                     null
                 } else {
@@ -4610,8 +4612,8 @@ private fun Composer(owner: String, sessionId: String?) {
         ) {
             EmbeddedCameraPanel(
                 modifier = Modifier.padding(bottom = 8.dp),
-                initialFrontCamera = owner == "byok" && cameraDirection == IntegratedCamera.FRONT,
-                switchLensEnabled = owner != "byok" || cameraFeatures.canSwitch,
+                initialFrontCamera = cameraDirection == IntegratedCamera.FRONT,
+                switchLensEnabled = cameraFeatures.canSwitch,
                 onClose = { cameraOpen = false },
                 onCaptured = { uri ->
                     cameraOpen = false
@@ -4796,6 +4798,17 @@ private fun Composer(owner: String, sessionId: String?) {
                                     Modifier.size(21.dp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            ComposerCircleAction(
+                                desc = if (english) "Voice call" else "语音通话",
+                                filled = true,
+                                onClick = {
+                                    keyboardC?.hide()
+                                    cameraOpen = false
+                                    VoiceCalls.open()
+                                },
+                            ) {
+                                VoiceCallWave(MaterialTheme.colorScheme.onPrimary, Modifier.size(23.dp), 1f)
                             }
                         }
                     },

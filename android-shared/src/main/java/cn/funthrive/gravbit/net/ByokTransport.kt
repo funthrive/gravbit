@@ -15,7 +15,7 @@ internal object ByokTransport {
             url.host.equals("api.deepseek.com", ignoreCase = true) &&
             (url.port == -1 || url.port == 443) &&
             url.userInfo == null && url.query == null && url.ref == null &&
-            url.path in setOf("/anthropic/v1/messages", "/anthropic/v1/files", "/user/balance")
+            url.path in setOf("/anthropic/v1/messages", "/anthropic/v1/files", "/user/balance", "/v1/tools/asr", "/v1/tools/tts")
 
     fun pin(connection: HttpURLConnection): HttpURLConnection {
         require(isProviderEndpoint(connection.url)) { "Invalid DeepSeek API endpoint" }

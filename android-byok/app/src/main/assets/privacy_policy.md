@@ -9,3 +9,5 @@
 The app stores your API key, chats and drafts on this device. Messages, supported uploads and balance requests go directly to DeepSeek using your key. DeepSeek processes this information under its terms. Voice input may send audio to the system speech recognition service.
 
 Removing your key keeps your conversations and drafts. You can clear local conversations separately in Settings. Exported archives contain chat content. Choose recipients carefully.
+
+连续语音通话由你主动开启。应用在设备上判断说话和停顿，将每段语音直接交给 DeepSeek 转写并作为消息发送，回答正文交给 DeepSeek 合成语音。识别和朗读可能产生费用。静音、挂断或切到后台时停止收音。应用不将通话录音保存为文件，转写文字和回答会留在本机历史中。

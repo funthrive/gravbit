@@ -66,6 +66,7 @@ object TtsHelper {
     }
 
     fun stop() {
+        pending = null
         tts?.stop()
         TtsState.onStop("stop")
     }

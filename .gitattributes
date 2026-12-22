@@ -3,3 +3,6 @@ gradlew text eol=lf
 gradlew.bat text eol=crlf
 *.jar binary
 *.png binary
+*.so binary
+# Preserve the exact whitespace of the upstream license text.
+android-shared/**/android-vad-LICENSE.md -text -whitespace

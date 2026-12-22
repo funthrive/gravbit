@@ -220,31 +220,39 @@ internal fun ChatComposerToolbar(
     onSearch: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    Layout(
-        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-        content = {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                CapsuleToggle("深度思考", thinking, {
-                    Icon(WebIcons.Thinking, null, Modifier.size(16.dp))
-                }, onClick = onThinking)
-                CapsuleToggle("联网搜索", search, {
-                    Icon(WebIcons.Globe, null, Modifier.size(16.dp))
-                }, onClick = onSearch)
+    // Reserve the same space when Send replaces the two voice controls.
+    val strings = interfaceStrings()
+    val english = interfaceIsEnglish()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val compact = maxWidth < 270.dp + 130.dp * scale
+        val icons = maxWidth < 230.dp + (if (english) 100.dp else 78.dp) * scale
+        Layout(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+            content = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CapsuleToggle(strings.text(R.string.chat_reasoning), thinking, {
+                        Icon(WebIcons.Thinking, null, Modifier.size(16.dp))
+                    }, compact = compact, iconOnly = icons, short = if (english) "Think" else "思考", onClick = onThinking)
+                    CapsuleToggle(strings.text(R.string.chat_web_search), search, {
+                        Icon(WebIcons.Globe, null, Modifier.size(16.dp))
+                    }, compact = compact, iconOnly = icons, short = if (english) "Search" else "搜索", onClick = onSearch)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+            },
+        ) { measurables, constraints ->
+            val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val features = measurables[0].measure(childConstraints)
+            val actions = measurables[1].measure(childConstraints)
+            val width = constraints.maxWidth
+            val fitsOnOneLine = features.width + 8.dp.roundToPx() + actions.width <= width
+            val height = if (fitsOnOneLine) maxOf(features.height, actions.height)
+                else features.height + 6.dp.roundToPx() + actions.height
+            layout(width, constraints.constrainHeight(height)) {
+                features.placeRelative(0, if (fitsOnOneLine) (height - features.height) / 2 else 0)
+                val actionY = if (fitsOnOneLine) (height - actions.height) / 2 else features.height + 6.dp.roundToPx()
+                actions.placeRelative(width - actions.width, actionY)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
-        },
-    ) { measurables, constraints ->
-        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val features = measurables[0].measure(childConstraints)
-        val actions = measurables[1].measure(childConstraints)
-        val width = constraints.maxWidth
-        val fitsOnOneLine = features.width + 8.dp.roundToPx() + actions.width <= width
-        val height = if (fitsOnOneLine) maxOf(features.height, actions.height)
-            else features.height + 6.dp.roundToPx() + actions.height
-        layout(width, constraints.constrainHeight(height)) {
-            features.placeRelative(0, if (fitsOnOneLine) (height - features.height) / 2 else 0)
-            val actionY = if (fitsOnOneLine) (height - actions.height) / 2 else features.height + 6.dp.roundToPx()
-            actions.placeRelative(width - actions.width, actionY)
         }
     }
 }
@@ -285,6 +293,7 @@ internal fun ComposerCircleAction(
 @Composable
 internal fun CapsuleToggle(
     label: String, selected: Boolean, icon: @Composable () -> Unit,
+    compact: Boolean = false, iconOnly: Boolean = false, short: String = label,
     onClick: () -> Unit,
 ) {
     val bg by androidx.compose.animation.animateColorAsState(
@@ -309,12 +318,15 @@ internal fun CapsuleToggle(
                     CircleShape,
                 ),
             )
+            .semantics { contentDescription = label }
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (iconOnly) 12.dp else if (compact) 8.dp else 14.dp, vertical = if (iconOnly) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides fg) { icon() }
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
+        if (!iconOnly) {
+            Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
+            Text(if (compact) short else label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+        }
     }
 }

@@ -1,3 +1,5 @@
+import { openVoiceCall } from '../../services/speech/call.js'
+import { CallWave } from './VoiceCall.js'
 import clsx from 'clsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import {
@@ -62,6 +64,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
   )
   const thinking = useSettings((state) => state.thinking)
+  const callLabel = useSettings((state) => state.locale === 'zh-CN' ? '语音通话' : 'Voice call')
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
   const search = useSettings((state) => state.search)
@@ -397,6 +400,19 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
             >
               <IconStopFill16 />
             </button>
+          ) : !text && attachments.length === 0 && voice.status === 'idle' && !splitBusy ? (
+            <Tooltip content={callLabel}>
+              <button type="button" className={styles.sendButton} aria-label={callLabel}
+                disabled={importingHistory || !voice.available}
+                onClick={() => {
+                  if (ensureApiKey()) {
+                    textareaRef.current?.blur()
+                    openVoiceCall(sessionId)
+                  }
+                }}>
+                <CallWave />
+              </button>
+            </Tooltip>
           ) : (
             <button
               type="button"

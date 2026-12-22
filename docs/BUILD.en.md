@@ -37,3 +37,10 @@ Both Android editions use `android-shared/src` for navigation, chat, composer, s
 Run `corepack pnpm type` and `corepack pnpm test` in `web/`. After building the standalone app, run `python tests/standalone-smoke.py` with Python Playwright and Chromium installed to check offline import and export.
 
 GitHub releases include SHA-256 checksums. The Android BYOK signing certificate has SHA-256 digest `08a80eb96804c744c07c77559d16bfebddb775df7e46106daae14956f2bf2d39`.
+
+
+### Voice and photo checks
+
+Voice uses the [DeepSeek transcription](https://api-docs.deepseek.com/guides/asr/) and [speech synthesis](https://api-docs.deepseek.com/guides/tts/) endpoints. Account-backed hosts must forward both tools and permit streamed PCM audio. The local detector is bundled. [Android dependency details](../android-shared/libs/README.md).
+
+Run `python tests/voice-smoke.py path/to/speech.wav` from `web/` with a 16 kHz mono 16-bit speech sample. The test uses mock upstream responses and a virtual microphone. `python tests/photo-smoke.py` checks eight EXIF transforms and requires Pillow. Both require Python Playwright and Chromium.

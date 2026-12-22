@@ -1,3 +1,5 @@
+import { needsUprightEncoding } from './photoOrientation.js'
+
 // 附件图片预处理（CONTRACT.md §5.1）：吃满 DeepSeek 视觉能力，不预先降质。
 // 只处理上行副本，用户本地原图不动；仅当超过分辨率上限时缩放+重编码（WebP q90，不支持则 JPEG q90）。
 // 分辨率（令 #016 终版，契约 §5.1）：**非长图单边 >2048 → 缩到 2048 + WebP q90**（全部适用；
@@ -116,7 +118,7 @@ export const prepareImageForUploadParts = async (
   }
   let bitmap: ImageBitmap
   try {
-    bitmap = await createImageBitmap(file)
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
   } catch {
     return { parts: [file] }
   }
@@ -128,10 +130,10 @@ export const prepareImageForUploadParts = async (
     // 令 #016：非长图统一 2048（imageCount 参数保留兼容，不再影响阈值）
     const edgeLimit = MAX_EDGE_NORMAL
     const edge = Math.max(bitmap.width, bitmap.height)
-    if (edge <= edgeLimit) {
+    if (edge <= edgeLimit && !(await needsUprightEncoding(file))) {
       return { parts: [file] }
     }
-    const scale = edgeLimit / edge
+    const scale = Math.min(1, edgeLimit / edge)
     const width = Math.max(1, Math.round(bitmap.width * scale))
     const height = Math.max(1, Math.round(bitmap.height * scale))
     const canvas = document.createElement('canvas')

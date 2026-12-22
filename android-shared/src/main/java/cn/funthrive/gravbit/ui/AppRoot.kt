@@ -97,6 +97,7 @@ fun AppRoot() {
         }
         GravitToastHost()
         Edition.overlays()
+        VoiceCallLayer()
         // #107 单一根 BackHandler：键盘 → BackStack 浮层 → 页面 → 桌面（moveTaskToBack，不 finish）
         val backCtx = androidx.compose.ui.platform.LocalContext.current
         val backView = androidx.compose.ui.platform.LocalView.current

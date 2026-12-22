@@ -17,6 +17,10 @@
 | Use my own API key | [Android BYOK](https://github.com/funthrive/gravbit/releases/latest/download/Gravbit-BYOK.apk) · [Standalone web ZIP](https://github.com/funthrive/gravbit/releases/latest/download/Gravbit-Web.zip) |
 | Read an archive | Select **View or import chats without a key** and import a ZIP in Settings |
 
+## Voice calls
+
+With an empty composer, tap the waveform and select **Start call**. Speak, pause to send, and keep talking after each reply. Tap **Interrupt** to take the floor. Backgrounding the app stops the microphone. Voice usage is billed by the service.
+
 ## Bring your own API key
 
 1. Open Android BYOK, or unzip the web package, run `node scripts/serve.mjs` and open the [local app](http://127.0.0.1:8090/).

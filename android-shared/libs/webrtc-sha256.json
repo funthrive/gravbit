@@ -1,0 +1,6 @@
+{
+  "arm64-v8a/libvad_jni.so": "4aed666f40c46824c4a165362b2374823fc9456cada04421ea0b916bd613a58a",
+  "armeabi-v7a/libvad_jni.so": "6ae4b56828b0972a36de783fd4b9455b4469400ab7bdde2f734250d2c7a26e00",
+  "x86/libvad_jni.so": "a1d6bd5094ab7363501977b097b5b63234c6cf40b3cded58b89fabc2eb8e2030",
+  "x86_64/libvad_jni.so": "bba4aff3deca2e5b1a050b8e1825cf3f3d29878978b3f6aaa714f886ec0a0b92"
+}
