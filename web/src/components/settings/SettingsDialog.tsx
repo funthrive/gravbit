@@ -672,7 +672,7 @@ const useHistoryImport = () => {
   const importing = useRef(false)
 
   const run = async (
-    task: () => Promise<{ newSessions: number; mergedMessages: number }>,
+    task: () => Promise<{ newSessions: number; mergedMessages: number; skippedSessions?: number }>,
     kind: 'file' | 'link'
   ) => {
     if (importing.current) {
@@ -683,6 +683,14 @@ const useHistoryImport = () => {
     setStatus(null)
     try {
       const result = await task()
+      if (result.skippedSessions) {
+        setStatus({
+          key: 'historyImportPartial',
+          params: { sessions: result.newSessions, messages: result.mergedMessages, skipped: result.skippedSessions },
+          error: true,
+        })
+        return
+      }
       if (result.newSessions === 0 && result.mergedMessages === 0) {
         // 合法 ZIP 只是没有新增 → 已是最新；链接 0/0 仍可能是无法识别的导出内容
         setStatus(

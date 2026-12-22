@@ -1,5 +1,6 @@
 // 只为两个独立应用入口提供同路径的离线回退。
-const CACHE = 'gravbit-shell-v6'
+const build = self.gravbitBuild
+const CACHE = build ? 'gravbit-local-' + build.version : 'gravbit-shell-v7'
 const SHELL = ['/manifest.webmanifest', '/icons/pwa-192.png?v=3', '/icons/pwa-512.png?v=3']
 const APP_PATHS = new Set(['/', '/byok/app'])
 const FRESH_PREFIXES = ['/brand/', '/icons/', '/manifest.webmanifest']
@@ -8,6 +9,14 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
+      .then(async (cache) => {
+        if (build) {
+          await cache.addAll(['/', ...build.assets].map(path => new Request(path, {
+            credentials: 'omit', cache: 'reload', redirect: 'error',
+          })))
+        }
+        return cache
+      })
       .then((cache) =>
         // 逐项容错：未登录窗口个别资源 404 不阻断安装
         Promise.allSettled(
@@ -27,7 +36,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && /^gravbit-shell-v\d+$/.test(key)).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && /^(?:gravbit-shell-v\d+|gravbit-local-[a-f0-9]{16})$/.test(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   )
 })
@@ -36,6 +45,12 @@ self.addEventListener('fetch', (event) => {
   const request = event.request
   const { origin, pathname, search } = new URL(request.url)
   if (request.method !== 'GET' || origin !== self.location.origin) return
+  if (build && build.assets.includes(pathname)) {
+    event.respondWith(caches.open(CACHE).then(async (cache) =>
+      (await cache.match(pathname)) || fetch(request)
+    ))
+    return
+  }
   if (pathname.startsWith('/static/')) {
     // 内容哈希资源：命中即用，同时后台刷新副本
     event.respondWith(
@@ -69,7 +84,7 @@ self.addEventListener('fetch', (event) => {
     )
     return
   }
-  if (request.mode === 'navigate' && !search && APP_PATHS.has(pathname)) {
+  if (build && request.mode === 'navigate' && !search && APP_PATHS.has(pathname)) {
     event.respondWith(
       fetch(request)
         .then(async (response) => {
@@ -81,7 +96,11 @@ self.addEventListener('fetch', (event) => {
           }
           return response
         })
-        .catch(() => caches.match(request, { cacheName: CACHE }).then((cached) => cached || Response.error()))
+        .catch(async () => {
+          const cache = await caches.open(CACHE)
+          const cached = await cache.match(request)
+          return cached || (build && await cache.match('/')) || Response.error()
+        })
     )
   }
 })

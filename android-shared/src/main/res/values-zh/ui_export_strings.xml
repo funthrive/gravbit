@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="export_ui_byok_account_backup">余额直接向 DeepSeek 查询，缓存 5 分钟。没有 Gravbit 充值码、服务端存储或多端同步；会话和设置只存本机。</string>
+    <string name="export_ui_byok_key_description">密钥保存在本机，使用时直接发送给 DeepSeek。\n%1$s</string>
+    <string name="export_ui_citation_count">来源 %1$s</string>
+    <string name="export_ui_continued">%1$s（续）</string>
+    <string name="export_ui_excerpt_date">摘录于 %1$s</string>
+    <string name="export_ui_image_create_failed">无法创建图片</string>
+    <string name="export_ui_image_error_name">图片读取失败 · %1$s</string>
+    <string name="export_ui_image_export_missing_brand">缺少 Gravbit 品牌资源</string>
+    <string name="export_ui_image_finalize_failed">无法完成图片文件</string>
+    <string name="export_ui_image_share">分享图片</string>
+    <string name="export_ui_image_target_failed">无法写入所选位置</string>
+    <string name="export_ui_image_unavailable_name">图片不可用 · %1$s</string>
+    <string name="export_ui_image_use_picker">请使用系统文件选择器保存图片</string>
+    <string name="export_ui_image_write_failed">无法写入图片</string>
+    <string name="export_ui_invite_existing_text">我在用 Gravbit 的 AI 对话服务，快来一起体验吧。</string>
+    <string name="export_ui_invite_referrer_amount">受邀人完成首次有效对话后，邀请人获得 %1$s 赠送额度。</string>
+    <string name="export_ui_invite_rules_2">2. 有效对话指被邀请人正常提问并收到模型回复；未实际使用或虚假注册不计有效，奖励可撤销。\n</string>
+    <string name="export_ui_invite_rules_3">3. 每位新用户仅可被邀请一次。%1$s\n</string>
+    <string name="export_ui_invite_rules_4">4. 体验金发放至账户余额，可用于消费，不可提现、不可转让；余额不可转回充值码。\n</string>
+    <string name="export_ui_invite_rules_5">5. 具体价格以服务内价格页实时公示为准；计费按实际用量扣减。\n</string>
+    <string name="export_ui_invite_share_credit">通过我的链接注册，立得 %1$s 体验金（新用户限一次）。</string>
+    <string name="export_ui_invite_signup_amount">新用户通过邀请链接注册后获得 %1$s 体验金。</string>
+    <string name="export_ui_label_question">问</string>
+    <string name="export_ui_qr_continue">扫码继续聊</string>
+    <string name="export_ui_qr_open">查看这组问答</string>
+    <string name="export_ui_table_collapse">收起</string>
+    <string name="export_ui_thumbnail_name">本机缩略图 · %1$s</string>
+</resources>

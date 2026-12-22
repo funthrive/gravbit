@@ -8,7 +8,7 @@ import { getTotalThinkingSeconds } from '../../services/chat/view.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
-import { openSettings } from '../settings/settingsDialogState.js'
+import { ensureApiKey, openSettings } from '../settings/settingsDialogState.js'
 import { IconButton } from '../base/IconButton.js'
 import { Button } from '../base/Button.js'
 import { Markdown } from '../markdown/Markdown.js'
@@ -203,6 +203,7 @@ export const AssistantMessage = memo(function AssistantMessage({
                 type="button"
                 className={styles.noticeAction}
                 onClick={() => {
+                  if (!ensureApiKey()) return
                   stopReadAloud()
                   regenerateReply(sessionId, message.id)
                 }}
@@ -258,6 +259,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               tooltipPlacement="bottom"
               disabled={busy || refused}
               onClick={() => {
+                if (!ensureApiKey()) return
                 stopReadAloud()
                 regenerateReply(sessionId, message.id)
               }}
@@ -270,6 +272,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               className={styles.continueButton}
               disabled={busy}
               onClick={() => {
+                if (!ensureApiKey()) return
                 stopReadAloud()
                 continueReply(sessionId, message.id)
               }}

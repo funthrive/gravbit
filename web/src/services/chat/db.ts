@@ -162,6 +162,43 @@ export const saveSession = async (
   ])
 }
 
+/** Commit only after every ZIP entry was read. A concurrent edit aborts the entire merge. */
+export const commitMergedHistory = async (
+  changes: { session: Session; previous?: Session }[],
+  images: StoredFile[],
+): Promise<number> => {
+  const tx = (await getDB()).transaction(['sessions', 'sessionSummaries', 'files'], 'readwrite')
+  let stored = 0
+  try {
+    const sessions = tx.objectStore('sessions')
+    const summaries = tx.objectStore('sessionSummaries')
+    const files = tx.objectStore('files')
+    for (const { session, previous } of changes) {
+      if (previous) {
+        const current = await sessions.get(session.id)
+        if (!current || current.updatedAt !== previous.updatedAt || current.messages.length !== previous.messages.length) {
+          throw new Error('Local conversation changed during import')
+        }
+        await sessions.put(session)
+      } else {
+        await sessions.add(session)
+      }
+      await summaries.put(storedSummary(session))
+    }
+    for (const image of images) {
+      if ((await files.getKey(image.id)) !== undefined) continue
+      await files.add(image)
+      stored++
+    }
+    await tx.done
+    return stored
+  } catch (error) {
+    abortTransaction(tx)
+    await tx.done.catch(() => {})
+    throw error
+  }
+}
+
 /** 仅添加新会话。并行打开同一入口时保留已落盘的版本。 */
 export const addSessionIfAbsent = async (session: Session): Promise<Session> => {
   const tx = (await getDB()).transaction(['sessions', 'sessionSummaries'], 'readwrite')

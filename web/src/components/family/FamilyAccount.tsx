@@ -215,7 +215,7 @@ const ReportAbuseLine = () => {
   return (
     <div className={styles.reportAbuse}>
       {t('accountReportAbuseBefore')}
-      <a href="https://chatbot.funthrive.cn/privacy">{t('menuHostedContact')}</a>
+      <a href="/privacy">{t('menuHostedContact')}</a>
       {t('accountReportAbuseAfter')}
     </div>
   )
@@ -225,6 +225,9 @@ const ReportAbuseLine = () => {
 const ByokSection = () => {
   const t = useTranslate()
   const [confirmSwitch, setConfirmSwitch] = useState(false)
+  const [draftKey, setDraftKey] = useState('')
+  const [editingKey, setEditingKey] = useState(false)
+  const [keyError, setKeyError] = useState(false)
   const switchButton = useRef<HTMLButtonElement | null>(null)
   const apiKey = useSettings((state) => state.apiKey)
   return (
@@ -237,25 +240,50 @@ const ByokSection = () => {
       />
       <div className={styles.cell}>
         <div className={styles.apiKey}>
-          <div className={styles.label}>{t('byokKeyPlaceholder')}</div>
-          <div className={styles.apiKeySaved}>
-            <span className={styles.apiKeyMask}>{'*'.repeat(Math.min(24, apiKey?.length ?? 0)) || '—'}</span>
-            <button
-              type="button"
-              className={styles.confirm}
-              onClick={() => {
-                const value = window.prompt(t('byokKeyPlaceholder'), '')
-                if (value && value.trim()) {
-                  const next = value.trim()
+          {editingKey || !apiKey ? (
+            <form
+              className={styles.apiKeyInput}
+              onSubmit={(event) => {
+                event.preventDefault()
+                const next = draftKey.trim()
+                if (!next) return
+                try {
                   setByokKey(next)
                   useSettings.setState({ apiKey: next })
-                  showToast({ key: 'byokEnter' })
+                  setDraftKey('')
+                  setKeyError(false)
+                  setEditingKey(false)
+                } catch {
+                  setKeyError(true)
                 }
               }}
             >
-              {t('byokChangeKey')}
-            </button>
-          </div>
+              <input
+                type="password"
+                autoComplete="off"
+                aria-label={t('byokKeyLabel')}
+                placeholder={t('byokKeyPlaceholder')}
+                value={draftKey}
+                onChange={(event) => setDraftKey(event.target.value)}
+              />
+              <button type="submit" className={styles.confirm} disabled={!draftKey.trim()}>{t('confirm')}</button>
+              {apiKey ? (
+                <button type="button" className={styles.confirm} onClick={() => {
+                  setEditingKey(false)
+                  setDraftKey('')
+                  setKeyError(false)
+                }}>{t('cancel')}</button>
+              ) : null}
+            </form>
+          ) : (
+            <div className={styles.apiKeySaved}>
+              <span className={styles.apiKeyMask}>••••••••</span>
+              <button type="button" className={styles.confirm} onClick={() => setEditingKey(true)}>
+                {t('byokChangeKey')}
+              </button>
+            </div>
+          )}
+          {keyError ? <div role="alert" className={styles.error}>{t('byokStorageUnavailable')}</div> : null}
         </div>
       </div>
       {!__GRAVBIT_STANDALONE__ ? (

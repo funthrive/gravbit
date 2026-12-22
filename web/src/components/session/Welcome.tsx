@@ -5,7 +5,7 @@ import { AccountBadge } from '../family/FamilyAccount.js'
 import { MobileHeader } from './MobileHeader.js'
 import styles from './Welcome.module.css'
 
-/** 新对话：问候语 + 输入框。桌面端居中；移动端输入框吸底 */
+/** 新对话：桌面端居中；移动端输入框吸底 */
 export const Welcome = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
@@ -15,7 +15,6 @@ export const Welcome = () => {
         __JINGLIAO_EDITION__ === 'family' ? <MobileHeader brand /> : <MobileHeader />
       ) : null}
       <div className={styles.welcome}>
-        <div className={styles.greeting}>{t('welcomeMessageChat250808')}</div>
         {isMobile && __JINGLIAO_EDITION__ === 'family' ? (
           <div className={styles.mobileBadges}>
             <AccountBadge />

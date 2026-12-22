@@ -24,7 +24,8 @@ const root = createRoot(document.getElementById('root') as HTMLElement)
 if (__JINGLIAO_EDITION__ === 'family' && byokShareId) {
   root.render(<ContinueShareFromByok shareId={byokShareId} />)
 } else if (__JINGLIAO_EDITION__ === 'family' && byokEntry && !(byok && hasSavedKey())) {
-  root.render(<ByokSetup />)
+  const openHistory = () => root.render(<App />)
+  root.render(<ByokSetup onOpenHistory={__GRAVBIT_STANDALONE__ ? openHistory : undefined} />)
 } else {
   root.render(<App />)
 }

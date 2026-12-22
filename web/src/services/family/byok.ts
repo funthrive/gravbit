@@ -93,8 +93,15 @@ export const restoreByokKey = (): string | null => {
 
 /** 更新 BYOK Key（同时更新备份；调用方负责同步 settings store） */
 export const setByokKey = (key: string): void => {
+  const previous = localStorage.getItem(API_KEY)
   localStorage.setItem(API_KEY, key)
-  localStorage.setItem(BYOK_KEY_BACKUP, key)
+  try {
+    localStorage.setItem(BYOK_KEY_BACKUP, key)
+  } catch (error) {
+    if (previous === null) localStorage.removeItem(API_KEY)
+    else localStorage.setItem(API_KEY, previous)
+    throw error
+  }
 }
 
 /**

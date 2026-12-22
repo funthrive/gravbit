@@ -78,7 +78,9 @@ const browserLanguage = (): string =>
 export const isChineseBrowser = (): boolean => isChineseLanguage(browserLanguage())
 
 let deviceLocale = parseLocalePreference(read(DEVICE_LOCALE_KEY))
-const initialLocalePreference = deviceLocale ?? parseLocale(read(LEGACY_LOCALE_KEY)) ?? 'system'
+const readLocalePreference = (): LocalePreference =>
+  deviceLocale ?? parseLocale(read(LEGACY_LOCALE_KEY)) ?? 'system'
+const initialLocalePreference = readLocalePreference()
 
 const initialLocation = (): UserLocation | null => {
   try {
@@ -123,7 +125,11 @@ export const useSettings = create<Settings>(() => ({
 }))
 
 const applyLocalePreference = (localePreference: LocalePreference) => {
-  useSettings.setState({ localePreference, locale: resolveLocale(localePreference, browserLanguage()) })
+  const locale = resolveLocale(localePreference, browserLanguage())
+  const current = useSettings.getState()
+  if (localePreference !== current.localePreference || locale !== current.locale) {
+    useSettings.setState({ localePreference, locale })
+  }
 }
 
 export const setLocalePreference = (preference: LocalePreference) => {
@@ -150,12 +156,13 @@ export const bindDocumentLocale = (): void => {
   })
   window.addEventListener('languagechange', () => {
     // Explicit choices are used as-is, so an OS change cannot override them.
-    applyLocalePreference(useSettings.getState().localePreference)
+    if (useSettings.getState().localePreference === 'system') applyLocalePreference('system')
   })
   window.addEventListener('storage', (event) => {
-    if (event.storageArea !== localStorage || (event.key !== DEVICE_LOCALE_KEY && event.key !== null)) return
+    if (event.key !== DEVICE_LOCALE_KEY && event.key !== LEGACY_LOCALE_KEY && event.key !== null) return
+    if (event.storageArea !== localStorage || (event.key === LEGACY_LOCALE_KEY && deviceLocale !== null)) return
     deviceLocale = parseLocalePreference(read(DEVICE_LOCALE_KEY))
-    applyLocalePreference(deviceLocale ?? parseLocale(read(LEGACY_LOCALE_KEY)) ?? 'system')
+    applyLocalePreference(readLocalePreference())
   })
 }
 

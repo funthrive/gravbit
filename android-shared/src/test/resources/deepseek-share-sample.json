@@ -1,0 +1,149 @@
+{
+  "code": 0,
+  "data": {
+    "biz_code": 0,
+    "biz_data": {
+      "messages": [
+        {
+          "message_id": 7,
+          "parent_id": 6,
+          "role": "USER",
+          "status": "FINISHED",
+          "inserted_at": 1700000007,
+          "fragments": [
+            {
+              "type": "REQUEST",
+              "content": "Synthetic user text"
+            }
+          ]
+        },
+        {
+          "message_id": 8,
+          "parent_id": 7,
+          "role": "ASSISTANT",
+          "status": "FINISHED",
+          "inserted_at": 1700000008,
+          "fragments": [
+            {
+              "type": "THINK",
+              "content": "Synthetic thought 1"
+            },
+            {
+              "type": "THINK",
+              "content": "Synthetic thought 2"
+            },
+            {
+              "type": "THINK",
+              "content": "Synthetic thought 3"
+            },
+            {
+              "type": "TOOL_SEARCH",
+              "queries": [
+                {
+                  "query": "Synthetic query"
+                }
+              ],
+              "results": [
+                {
+                  "url": "https://example.com/gravbit-fixture",
+                  "title": "Synthetic result",
+                  "snippet": "Generated for this test only."
+                }
+              ]
+            },
+            {
+              "type": "TOOL_OPEN",
+              "id": 50,
+              "result": {
+                "url": "https://example.com/gravbit-fixture/50",
+                "title": "Synthetic page 50"
+              }
+            },
+            {
+              "type": "TOOL_OPEN",
+              "id": 51,
+              "result": {
+                "url": "https://example.com/gravbit-fixture/51",
+                "title": "Synthetic page 51"
+              }
+            },
+            {
+              "type": "TOOL_OPEN",
+              "id": 52,
+              "result": {
+                "url": "https://example.com/gravbit-fixture/52",
+                "title": "Synthetic page 52"
+              }
+            },
+            {
+              "type": "TOOL_OPEN",
+              "id": 53,
+              "result": {
+                "url": "https://example.com/gravbit-fixture/53",
+                "title": "Synthetic page 53"
+              }
+            },
+            {
+              "type": "RESPONSE",
+              "content": "Synthetic statement 0 [reference:0] Synthetic statement 1 [reference:1] Synthetic statement 2 [reference:2] Synthetic statement 3 [reference:3] Synthetic statement 4 [reference:4] Synthetic statement 5 [reference:5] Synthetic statement 6 [reference:6] Synthetic statement 7 [reference:7] Synthetic statement 8 [reference:8] Synthetic statement 9 [reference:9] Synthetic statement 10 [reference:10] Synthetic statement 11 [reference:11] Synthetic statement 12 [reference:12]",
+              "references": [
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 50
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 51
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 52
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 53
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 50
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 51
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 52
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 53
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 50
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 51
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 52
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 53
+                },
+                {
+                  "type": "TOOL_OPEN",
+                  "id": 50
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

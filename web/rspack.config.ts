@@ -7,7 +7,7 @@ const dev = process.env.NODE_ENV !== 'production'
 const targets = ['chrome >= 105', 'edge >= 105', 'safari >= 16', 'firefox >= 110']
 const root = path.dirname(fileURLToPath(import.meta.url))
 const edition = 'family'
-const standalone = process.env.GRAVBIT_SELF_HOSTED === '1'
+const standalone = process.env.GRAVBIT_SELF_HOSTED !== '0'
 
 const cssLoader = {
   loader: 'builtin:lightningcss-loader',
@@ -21,34 +21,19 @@ type ConfigOptions = {
   devServer?: Configuration['devServer']
 }
 
-const FAMILY_PROD_API_ORIGIN = 'https://chatbot.funthrive.cn'
-
-/**
- * 令 #221：family 生产包的 API 源只允许 chatbot.funthrive.cn。
- * 构建环境里的 JINGLIAO_API_ORIGIN 曾错拼成 funrthrive（公网 NXDOMAIN），
- * 会把平台模式的对话/同步全部打到不存在的域；这里在构建期直接失败，不再靠事后发现。
- */
+// An empty origin uses the same host as the web app. Explicit deployments must use HTTPS.
 const resolveApiOrigin = (origin: string): string => {
-  if (dev) {
-    return origin
+  if (!origin) return ''
+  const url = new URL(origin)
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('GRAVBIT_API_ORIGIN must be an HTTPS origin without credentials or a path')
   }
-  let parsed: URL
-  try {
-    parsed = new URL(origin)
-  } catch {
-    throw new Error(`[build] JINGLIAO_API_ORIGIN 不是合法 URL：${origin}`)
-  }
-  if (`${parsed.protocol}//${parsed.host}` !== FAMILY_PROD_API_ORIGIN || parsed.search || parsed.hash) {
-    throw new Error(
-      `[build] family 生产包 API 源必须是 ${FAMILY_PROD_API_ORIGIN}，当前为 ${origin}（疑似域名拼写错误；本地联调请用 NODE_ENV=development）`
-    )
-  }
-  return FAMILY_PROD_API_ORIGIN
+  return url.origin
 }
 
 /** 创建构建配置，支持自定义 API 地址和开发服务器选项 */
 export const createConfig = ({
-  apiOrigin = standalone ? '' : resolveApiOrigin(process.env.JINGLIAO_API_ORIGIN || FAMILY_PROD_API_ORIGIN),
+  apiOrigin = standalone ? '' : resolveApiOrigin(process.env.GRAVBIT_API_ORIGIN || process.env.JINGLIAO_API_ORIGIN || ''),
   devServer,
 }: ConfigOptions = {}): Configuration => ({
   mode: dev ? 'development' : 'production',
@@ -77,6 +62,10 @@ export const createConfig = ({
     parser: { 'css/module': { namedExports: false } },
     generator: { 'css/module': { localIdentName: '[local]-[hash:6]' } },
     rules: [
+      {
+        test: /[\\/]pdfjs-dist[\\/]build[\\/]pdf\.mjs$/,
+        loader: path.resolve(root, 'scripts/pdf-browser.cjs'),
+      },
       { test: /\.module\.css$/, type: 'css/module', use: [cssLoader] },
       { test: /\.css$/, exclude: /\.module\.css$/, type: 'css', use: [cssLoader] },
       {

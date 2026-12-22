@@ -293,12 +293,12 @@ export const FamilyAvatarMenu = () => {
             <a href="https://github.com/funthrive/gravbit/issues/new/choose" className={menuStyles.helpLink}>
               {t('menuProjectIssues')}
             </a>
-            <p className={menuStyles.helpReport}>
+            {!__GRAVBIT_STANDALONE__ ? <p className={menuStyles.helpReport}>
               {t('menuReportAbuse')}
-              <a href="https://chatbot.funthrive.cn/privacy" className={menuStyles.helpLink}>
+              <a href="/privacy" className={menuStyles.helpLink}>
                 {t('menuHostedContact')}
               </a>
-            </p>
+            </p> : null}
           </div>
         </Modal>
       ) : null}

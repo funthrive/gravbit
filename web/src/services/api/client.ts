@@ -20,7 +20,7 @@ function getApiOrigin(): string {
   if (__JINGLIAO_EDITION__ === 'family' && getMode() === 'byok') {
     return 'https://api.deepseek.com'
   }
-  return __API_ORIGIN__
+  return __API_ORIGIN__ || window.location.origin
 }
 /**
  * 同步端点安全闸（令 #054 P1-7）：历史只允许同步到自有部署域。

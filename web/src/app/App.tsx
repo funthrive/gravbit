@@ -26,7 +26,6 @@ import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import styles from './App.module.css'
 import { startAutoSync, syncOnReady } from '../services/chat/syncRemote.js'
-import { FamilyImportGuide } from '../components/family/ImportGuide.js'
 import { startPresence } from '../services/family/presence.js'
 import { startNotices } from '../services/family/notices.js'
 import { startAlipayRechargeWatcher } from '../services/family/alipayRecharge.js'
@@ -202,7 +201,7 @@ export const App = () => {
     }
     void initChat()
     // 首次打开先在设置里输入 API Key
-    ensureApiKey()
+    if (!__GRAVBIT_STANDALONE__) ensureApiKey()
   }, [])
 
   return (
@@ -210,9 +209,8 @@ export const App = () => {
       <div ref={frameRef} className={styles.frame}>
         {isMobile ? <MobileSider /> : <Sider collapsed={siderCollapsed} />}
         <main className={styles.main}>
-          {__JINGLIAO_EDITION__ === 'family' && !initialShareId ? <FamilyImportGuide /> : null}
-          {__JINGLIAO_EDITION__ === 'family' ? <NoticesModal /> : null}
-          {__JINGLIAO_EDITION__ === 'family' ? <MigrationWizard /> : null}
+          {__JINGLIAO_EDITION__ === 'family' && !__GRAVBIT_STANDALONE__ ? <NoticesModal /> : null}
+          {__JINGLIAO_EDITION__ === 'family' && !__GRAVBIT_STANDALONE__ ? <MigrationWizard /> : null}
           <CitationPanel />
           {__JINGLIAO_EDITION__ === 'family' && shareError ? (
             <div className={styles.saveError} role="alert">

@@ -2,12 +2,11 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const dev = process.argv[2] === 'dev'
-const standalone = process.argv.includes('--self-hosted')
+const standalone = !process.argv.includes('--service')
 const cwd = fileURLToPath(new URL('../', import.meta.url))
 const env = {
   ...process.env,
   NODE_ENV: dev ? 'development' : 'production',
-  GRAVBIT_DIST_PROBE: process.env.GRAVBIT_DIST_PROBE ?? '0',
   GRAVBIT_SELF_HOSTED: standalone ? '1' : '0',
 }
 

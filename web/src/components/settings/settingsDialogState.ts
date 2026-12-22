@@ -23,6 +23,10 @@ export const closeUsageStats = () => useSettingsDialog.setState({ statsOpen: fal
 /** 没有 API Key 时打开设置并选中 API Key 所在的「数据管理」，返回是否已有 Key。
  * Gravbit family：Key 由服务器注入、无配置入口——恒视为已就绪。 */
 export const ensureApiKey = () => {
+  if (__GRAVBIT_STANDALONE__ && !useSettings.getState().apiKey?.trim()) {
+    openSettings('account')
+    return false
+  }
   if (__JINGLIAO_EDITION__ === 'family') {
     return true
   }

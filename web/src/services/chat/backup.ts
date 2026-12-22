@@ -4,7 +4,8 @@ import * as db from './db.js'
 import { mergeIntoHistory, replaceHistory, selectSession, useChatStore } from './store.js'
 import type { Session } from './types.js'
 
-export { BackupError } from './history/errors.js'
+import { BackupError } from './history/errors.js'
+export { BackupError }
 
 // 导入、导出与全部删除串行处理，避免读取归档时数据被清空或两个替换事务交错。
 let backupQueue: Promise<unknown> = Promise.resolve()
@@ -21,7 +22,11 @@ const backupFileName = (date: Date) => `deepseek_data-${formatDate(date)}.zip`
 export const exportHistory = (): Promise<{ name: string; blob: Blob }> =>
   enqueueBackup(async () => {
     // 列表和已加载内容保留导出开始时的快照；未打开的会话逐条读取，不填满详情缓存。
-    const { sessions, sessionCache } = useChatStore.getState()
+    // The key setup page can request an export before the chat UI has mounted.
+    const state = useChatStore.getState()
+    const sessions = state.ready ? state.sessions : await db.loadSessionSummaries()
+    const sessionCache = state.sessionCache
+    if (sessions.length === 0) throw new BackupError('historyExportEmpty')
     async function* readSessions(): AsyncGenerator<Session> {
       for (const summary of sessions) {
         const session = Object.hasOwn(sessionCache, summary.id)

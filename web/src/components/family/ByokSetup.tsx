@@ -5,20 +5,21 @@ import { useTheme } from '../../app/theme.js'
 import { useEffect, useState } from 'react'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import { LanguagePicker } from '../settings/LanguagePicker.js'
+import { BackupError } from '../../services/chat/history/errors.js'
 import { Button } from '../base/Button.js'
 import { clearPlatformSavedKey, enterByok, getMode } from '../../services/family/byok.js'
 import { clearAllAccountData } from '../../services/family/account.js'
 import styles from './ByokSetup.module.css'
 import settingsStyles from '../settings/Settings.module.css'
 
-export const ByokSetup = () => {
+export const ByokSetup = ({ onOpenHistory }: { onOpenHistory?: () => void }) => {
   const t = useTranslate()
   const theme = useTheme()
   const [key, setKey] = useState('')
   const [error, setError] = useState<TranslationKey | null>(null)
   // W-15 P1-9：进入 BYOK 会清空平台本地数据（不可逆），先二次确认并给导出入口
   const [confirming, setConfirming] = useState(false)
-  const [exportState, setExportState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  const [exportState, setExportState] = useState<'idle' | 'busy' | 'done'>('idle')
   // #227：平台账号已登录时打开本页，同样不保留 gate 注入的 Key（登录与自带 Key 互斥）
   useEffect(() => {
     if (getMode() !== 'byok') {
@@ -33,21 +34,27 @@ export const ByokSetup = () => {
     }
     if (__GRAVBIT_STANDALONE__) {
       // No platform history exists on this deployment. Changing a key must not delete local chats.
-      enterByok(trimmed)
-      location.assign('/byok/app')
+      try {
+        enterByok(trimmed)
+        location.replace('/')
+      } catch {
+        setError('byokStorageUnavailable')
+      }
       return
     }
     setConfirming(true)
   }
   // W-13（令 #040）：进入 BYOK 前清空平台模式本地数据（两种模式数据分开）
   const proceed = () => {
-    void clearAllAccountData().finally(() => {
+    if (exportState === 'busy') return
+    void clearAllAccountData().then(() => {
       enterByok(key.trim())
       // #229：/byok/app 是 gate 公开 SPA 壳，免登录直入 BYOK
       location.assign('/byok/app')
-    })
+    }).catch(() => setError('byokStorageUnavailable'))
   }
   const exportFirst = async () => {
+    setError(null)
     setExportState('busy')
     try {
       const { exportHistory } = await import('../../services/chat/backup.js')
@@ -59,8 +66,9 @@ export const ByokSetup = () => {
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
       setExportState('done')
-    } catch {
-      setExportState('failed')
+    } catch (err) {
+      setError(err instanceof BackupError ? err.key : 'byokExportFailed')
+      setExportState('idle')
     }
   }
   return (
@@ -78,6 +86,7 @@ export const ByokSetup = () => {
               autoComplete="off"
               spellCheck={false}
               value={key}
+              disabled={exportState === 'busy'}
               onChange={(event) => {
                 setKey(event.target.value)
                 setError(null)
@@ -104,12 +113,11 @@ export const ByokSetup = () => {
                       ? t('byokExported')
                       : t('byokExportFirst')}
                 </Button>
-                <Button variant="primary" size="m" onClick={proceed}>
+                <Button variant="primary" size="m" disabled={exportState === 'busy'} onClick={proceed}>
                   {t('byokClearEnter')}
                 </Button>
               </div>
-              {exportState === 'failed' ? <div className={settingsStyles.error}>{t('byokExportFailed')}</div> : null}
-              <button type="button" className={styles.byokCancel} onClick={() => setConfirming(false)}>
+              <button type="button" className={styles.byokCancel} disabled={exportState === 'busy'} onClick={() => setConfirming(false)}>
                 {t('byokCancel')}
               </button>
             </div>
@@ -118,6 +126,9 @@ export const ByokSetup = () => {
               {t('byokEnter')}
             </Button>
           )}
+          {onOpenHistory ? (
+            <Button variant="outlined" size="m" onClick={onOpenHistory}>{t('byokOpenHistory')}</Button>
+          ) : null}
           {!__GRAVBIT_STANDALONE__ ? (
             <>
               <a href="/login" className={styles.byokPlatformLink}>{t('byokPlatformHint')}</a>
@@ -129,11 +140,6 @@ export const ByokSetup = () => {
           ) : null}
         </div>
       </main>
-      {!__GRAVBIT_STANDALONE__ ? (
-        <footer className={styles.byokFooter}>
-          <a href="https://beian.miit.gov.cn" target="_blank" rel="noreferrer">ICP备2025509575号-1</a>
-        </footer>
-      ) : null}
     </div>
   )
 }

@@ -10,9 +10,9 @@ body:
     attributes:
       label: 使用环境
       options:
-        - 网页（官网）
-        - Android（官网下载）
-        - 本地构建（main 或脱敏快照）
+        - 网页（独立版或自部署）
+        - Android BYOK
+        - 本地构建
         - 其他
     validations:
       required: true
@@ -21,7 +21,6 @@ body:
     attributes:
       label: 版本与设备
       description: 填写 Android 应用版本及 Android 版本，或浏览器名与版本。本地构建可填提交号。
-      placeholder: 例如 Android 1.x / Android 14
     validations:
       required: true
   - type: textarea

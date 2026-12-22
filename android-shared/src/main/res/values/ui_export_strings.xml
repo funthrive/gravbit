@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="export_ui_byok_account_backup">Balance comes directly from DeepSeek and is cached for five minutes. BYOK has no Gravbit top-up codes, hosted storage, or cross-device sync. Conversations and settings stay on this device.</string>
+    <string name="export_ui_byok_key_description">The key stays on this device and is sent directly to DeepSeek when used.\n%1$s</string>
+    <string name="export_ui_citation_count">Sources: %1$s</string>
+    <string name="export_ui_continued">%1$s (continued)</string>
+    <string name="export_ui_excerpt_date">Excerpt from %1$s</string>
+    <string name="export_ui_image_create_failed">Could not create the image</string>
+    <string name="export_ui_image_error_name">Could not load image · %1$s</string>
+    <string name="export_ui_image_export_missing_brand">Missing Gravbit brand asset</string>
+    <string name="export_ui_image_finalize_failed">Could not finish creating the image file</string>
+    <string name="export_ui_image_share">Share images</string>
+    <string name="export_ui_image_target_failed">Could not write to the selected location</string>
+    <string name="export_ui_image_unavailable_name">Image unavailable · %1$s</string>
+    <string name="export_ui_image_use_picker">Use the system file picker to save images</string>
+    <string name="export_ui_image_write_failed">Could not write the image</string>
+    <string name="export_ui_invite_existing_text">I use Gravbit for AI chat. Try it with my invite link.</string>
+    <string name="export_ui_invite_referrer_amount">The referrer receives %1$s in credit after the new user’s first qualifying conversation.</string>
+    <string name="export_ui_invite_rules_2">2. A qualifying conversation is a real question by the invitee with a model response. Inactive or false registrations do not qualify, and rewards may be revoked.\n</string>
+    <string name="export_ui_invite_rules_3">3. Each new user may be referred only once. %1$s\n</string>
+    <string name="export_ui_invite_rules_4">4. Trial credit can be spent within the service, cannot be withdrawn or transferred, and cannot be converted to a top-up code.\n</string>
+    <string name="export_ui_invite_rules_5">5. See the in-service pricing page for current rates. Charges are based on actual usage.\n</string>
+    <string name="export_ui_invite_share_credit">Sign up with my link for %1$s in trial credit (once per new user).</string>
+    <string name="export_ui_invite_signup_amount">New users who sign up through the invite link receive %1$s in trial credit.</string>
+    <string name="export_ui_label_question">Question</string>
+    <string name="export_ui_qr_continue">Scan to continue</string>
+    <string name="export_ui_qr_open">Open this exchange</string>
+    <string name="export_ui_table_collapse">Collapse</string>
+    <string name="export_ui_thumbnail_name">Local thumbnail · %1$s</string>
+</resources>

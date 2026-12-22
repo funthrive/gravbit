@@ -46,123 +46,7 @@ const readError = async (response: Response): Promise<FamilyApiError> => {
   return new FamilyApiError(code, message, response.status)
 }
 
-// —— 联调前 UI 验收用 mock（默认关；family 构建下 localStorage 置 chat-demo:family-mock=1 才生效） ——
-
 const MICRO_YUAN = 1_000_000
-let mockBalanceMicro = 12_340_000
-
-const mock = async (path: string, init?: RequestInit): Promise<unknown> => {
-  await new Promise((resolve) => setTimeout(resolve, 200))
-  const yuan = (v: number) => (v / MICRO_YUAN).toFixed(2)
-  if (path === 'me') {
-    return {
-      id: 'u_mock',
-      email: 'demo@family.local',
-      email_verified: true,
-      phone: '13800138000',
-      nickname: '13800138000',
-      uid_no: null,
-      role: 'member',
-      balance_micro: mockBalanceMicro,
-      created_at: '2026-11-20T00:00:00+08:00',
-    }
-  }
-  if (path === 'me/nickname' && init?.method === 'POST') {
-    const { nickname } = JSON.parse(String(init.body ?? '{}')) as { nickname?: string }
-    if (!nickname || nickname.trim().length < 2 || nickname.trim().length > 20) {
-      throw new FamilyApiError('INVALID_NICKNAME', 'mock', 400)
-    }
-    return { ok: true, nickname: nickname.trim() }
-  }
-  if (path === 'me/avatar' && init?.method === 'POST') {
-    return { avatar_url: '/brand/gravbit-mark.svg' }
-  }
-  if (path === 'me/email/send-code' && init?.method === 'POST') {
-    const { email } = JSON.parse(String(init.body ?? '{}')) as { email?: string }
-    if (!email || !email.includes('@')) {
-      throw new FamilyApiError('BAD_EMAIL', 'mock', 400)
-    }
-    if (email.includes('taken')) {
-      throw new FamilyApiError('EMAIL_TAKEN', 'mock', 409)
-    }
-    return { ok: true, cooldown: 60 }
-  }
-  if (path === 'me/email/bind' && init?.method === 'POST') {
-    const { email, code } = JSON.parse(String(init.body ?? '{}')) as { email?: string; code?: string }
-    if (!email || !email.includes('@')) {
-      throw new FamilyApiError('BAD_EMAIL', 'mock', 400)
-    }
-    if (email.includes('taken')) {
-      throw new FamilyApiError('EMAIL_TAKEN', 'mock', 409)
-    }
-    if (code !== '123456') {
-      throw new FamilyApiError('EMAIL_CODE_INVALID', '验证码不正确', 400)
-    }
-    return { ok: true, email }
-  }
-  if (path === 'me/balance') {
-    const dayEnd = new Date()
-    dayEnd.setHours(24, 0, 0, 0)
-    return {
-      balance_micro: mockBalanceMicro,
-      today_cost_micro: 230_000,
-      total_cost_micro: 1_567_800,
-      balance_display: `¥${yuan(mockBalanceMicro)}`,
-      tokens_today: 21_345,
-      tokens_total: 458_100,
-      temp_flash_tokens: 1_000_000,
-      temp_expires_at: Math.floor(dayEnd.getTime() / 1000),
-      currency: 'CNY',
-      unit: 'micro_yuan',
-    }
-  }
-  if (path === 'redeem' && init?.method === 'POST') {
-    const { code } = JSON.parse(String(init.body ?? '{}')) as { code?: string }
-    const upper = (code ?? '').toUpperCase()
-    if (upper.startsWith('BAD')) throw new FamilyApiError('CODE_NOT_FOUND', 'mock', 400)
-    if (upper.startsWith('USED')) throw new FamilyApiError('CODE_USED', 'mock', 409)
-    if (upper.startsWith('OLD')) throw new FamilyApiError('CODE_EXPIRED', 'mock', 400)
-    mockBalanceMicro += 50 * MICRO_YUAN
-    return { amount_micro: 50 * MICRO_YUAN, balance_micro: mockBalanceMicro, balance_display: `¥${yuan(mockBalanceMicro)}` }
-  }
-  if (path === 'redeem/history') {
-    return {
-      items: [
-        { amount_micro: 50 * MICRO_YUAN, amount_display: '¥50.00', note: '', created_at: '2026-11-20T09:00:00+08:00' },
-        { amount_micro: 30 * MICRO_YUAN, amount_display: '¥30.00', note: '', created_at: '2026-11-19T21:30:00+08:00' },
-      ],
-    }
-  }
-  if (path === 'privacy/delete-my-data' && init?.method === 'POST') {
-    return { ok: true }
-  }
-  if (path === 'privacy/delete-account-quote') {
-    return {
-      ok: true,
-      blockers: [],
-      gift_clear_micro: mockBalanceMicro,
-      temp_clear_micro: 0,
-      temp_clear_flash_tokens: 1_000_000,
-      recharge_refund_micro: 0,
-      membership_refund_micro: 0,
-      membership_temp_deduct_micro: 0,
-      total_refund_micro: 0,
-      gift_clear_display: `¥${yuan(mockBalanceMicro)}`,
-      temp_clear_display: '0.00',
-      recharge_refund_display: '¥0.00',
-      membership_refund_display: '¥0.00',
-      membership_temp_deduct_display: '¥0.00',
-      total_refund_display: '¥0.00',
-    }
-  }
-  if (path === 'privacy/delete-my-account' && init?.method === 'POST') {
-    return { ok: true }
-  }
-  throw new FamilyApiError('UNKNOWN', `mock 未覆盖 ${path}`, 404)
-}
-
-const mockEnabled = (): boolean =>
-  isFamilyEdition() && localStorage.getItem('chat-demo:family-mock') === '1'
 
 /** /api/v1/* 统一请求：X-Client 标识 + 平台模式会话过期整页跳登录 + 统一错误体解析。
  * silent=后台轮询：401 只抛错不跳转（公开入口欢迎页不因轮询被弹回登录，避免强制跳转循环）。
@@ -176,9 +60,6 @@ export const apiFetch = async (
     onUploadComplete?: () => void
   }
 ): Promise<unknown> => {
-  if (mockEnabled()) {
-    return mock(path, init)
-  }
   // BYOK 模式与 gate 后端完全隔离：不发任何 /api/v1 请求（防会话 id/时间/IP 外泄），也不触发 401 跳登录
   if (getMode() === 'byok') {
     throw new FamilyApiError('BYOK_OFFLINE', 'BYOK 模式不调用服务器', 0)
@@ -292,7 +173,6 @@ export const useFamilyAccount = create<{
 
 // BYOK 本地昵称/头像（仅存本设备）
 const LOCAL_NICKNAME = 'chat-demo:nickname'
-const LOCAL_AVATAR = 'chat-demo:avatar'
 
 /** token 数友好显示：≥1000 用 K（1 位小数） */
 export const formatTokens = (count: number): string =>
@@ -369,7 +249,7 @@ const refreshMe = async (): Promise<void> => {
       uidNo: typeof body.uid_no === 'string' && body.uid_no ? body.uid_no : null,
       payRef: body.pay_ref ?? null,
       nickname: body.nickname ?? localStorage.getItem(LOCAL_NICKNAME) ?? null,
-      avatarUrl: body.avatar_url ?? localStorage.getItem(LOCAL_AVATAR) ?? null,
+      avatarUrl: body.avatar_url ?? null,
     })
   } catch {
     // 邮箱/充值编号/资料非关键信息，失败静默
@@ -404,11 +284,6 @@ export const saveNickname = async (
   const trimmed = nickname.trim()
   if (trimmed.length < 2 || trimmed.length > 20) {
     return { ok: false }
-  }
-  if (mockEnabled()) {
-    useFamilyAccount.setState({ nickname: trimmed })
-    localStorage.setItem(LOCAL_NICKNAME, trimmed)
-    return { ok: true }
   }
   try {
     await apiFetch('me/nickname', {
@@ -458,16 +333,6 @@ export const cropSquare = async (file: File, size = 256): Promise<Blob> => {
 /** 保存头像（平台=POST /api/v1/me/avatar multipart；BYOK=本地 dataURL）。返回 avatar 展示 URL */
 export const saveAvatar = async (file: File): Promise<string> => {
   const square = await cropSquare(file)
-  if (mockEnabled()) {
-    const dataUrl = await new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.readAsDataURL(square)
-    })
-    localStorage.setItem(LOCAL_AVATAR, dataUrl)
-    useFamilyAccount.setState({ avatarUrl: dataUrl })
-    return dataUrl
-  }
   const response = await apiFetch('me/avatar', {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },

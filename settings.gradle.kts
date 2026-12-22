@@ -18,4 +18,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Gravbit"
-include(":app")
+include(":byok")
+project(":byok").projectDir = file("android-byok/app")

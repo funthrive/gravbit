@@ -38,7 +38,7 @@ const entryBlob = async (entry: { stream: AsyncIterable<Uint8Array> }): Promise<
 
 const KEY_MANIFEST = 'chat-demo:sync-manifest-v2'
 
-// 同步端点跟随 API origin（funthrive.cn/deepseek 与 chatbot.funthrive.cn 两种部署布局均适用）
+// 同步端点跟随 API origin
 const SYNC_BASE = `${API_ORIGIN}/sync`
 
 if (!syncOriginAllowed) {

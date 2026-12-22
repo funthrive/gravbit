@@ -1,7 +1,4 @@
-// W-3（令 #006）：按时间整合的合并导入（merge 非覆盖）。
-// 流程：官方 zip → readArchive → 逐会话 toLocalSession → 与本地同 id 会话按消息时间戳合并去重（新消息追加、
-// 已存在会话线性化重链）→ db.saveSession 逐会话 upsert → 返回统计（新增会话/合并条数）。
-// 与覆盖式 importArchive 的区别：本地已有内容一律保留；单会话损坏跳过不中断（容错合并）。
+// Merge only validated entries, preserving sessions already on this device.
 import * as db from '../db.js'
 import { BackupError, fail } from './errors.js'
 import type { Message, Session } from '../types.js'
@@ -149,7 +146,8 @@ export const importArchiveMerged = async (file: File): Promise<MergeImportResult
   const seenSessions = new Set<string>()
   /** ZIP 条目名(NFC) → 本地文件 id */
   const images = new Map<string, string>()
-  const storedFiles = new Set<string>()
+  const pending: { session: Session; previous?: Session }[] = []
+  const originals = new Map<string, db.StoredFile>()
   let manifest = false
 
   try {
@@ -164,6 +162,7 @@ export const importArchiveMerged = async (file: File): Promise<MergeImportResult
         manifest = true
         continue
       }
+      if (path === MANIFEST_PATH) fail('backupIncomplete')
       if (path === USER_PATH) {
         await skipEntry(entry)
         continue
@@ -178,23 +177,28 @@ export const importArchiveMerged = async (file: File): Promise<MergeImportResult
         try {
           const local = toLocalSession(readSessionFile(await readJson(entry)))
           incoming = local.session
+          if (!incoming.id || incoming.id !== sessionId) {
+            result.skippedSessions++
+            continue
+          }
           for (const [imagePath, id] of local.images) {
             images.set(imagePath.normalize('NFC'), id)
           }
-        } catch {
+        } catch (error) {
+          if (!(error instanceof BackupError)) throw error
           result.skippedSessions++
           continue
         }
         const existing = await db.loadSession(incoming.id)
         if (!existing) {
-          await db.saveSession(incoming)
+          pending.push({ session: incoming })
           result.sessionIds.push(incoming.id)
           result.newSessions++
           result.mergedMessages += incoming.messages.length
         } else {
           const [merged, added, duplicates] = await mergeSession(existing, incoming)
           if (added > 0) {
-            await db.saveSession(merged)
+            pending.push({ session: merged, previous: existing })
             result.sessionIds.push(incoming.id)
           }
           result.mergedSessions++
@@ -208,12 +212,10 @@ export const importArchiveMerged = async (file: File): Promise<MergeImportResult
         const mapped = match && seenSessions.has(match[1]!) ? images.get(path.normalize('NFC')) : undefined
         if (mapped === undefined) {
           await skipEntry(entry)
-        } else if (!storedFiles.has(mapped)) {
+        } else if (!originals.has(mapped)) {
           const data = await readEntry(entry)
           const type = imageType(new Uint8Array(await data.slice(0, 16).arrayBuffer()))
-          await db.saveFiles([{ id: mapped, blob: new Blob([data], { type }) }])
-          storedFiles.add(mapped)
-          result.images++
+          originals.set(mapped, { id: mapped, blob: new Blob([data], { type }) })
         } else {
           await skipEntry(entry)
         }
@@ -228,5 +230,6 @@ export const importArchiveMerged = async (file: File): Promise<MergeImportResult
   if (!manifest) {
     fail('backupUnrecognized')
   }
+  result.images = await db.commitMergedHistory(pending, [...originals.values()])
   return result
 }
